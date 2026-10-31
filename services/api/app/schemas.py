@@ -142,12 +142,30 @@ class DeliveryResponse(BaseModel):
     created_at: datetime
 
 
+class JobResponse(BaseModel):
+    """后台任务。界面靠它显示"还在处理 / 正在重试第 2 次 / 已经失败"。"""
+
+    id: str
+    kind: str
+    status: str
+    stage: str | None = None
+    progress: int = 0
+    attempts: int = 0
+    max_attempts: int = 3
+    last_error: str | None = None
+    batch_id: str | None = None
+    created_at: datetime
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+
+
 class BatchDetail(BatchSummary):
     assets: list[AssetResponse]
     units: list[UnitResponse]
     issues: list[IssueResponse]
     relations: list[RelationResponse]
     deliveries: list[DeliveryResponse]
+    job: JobResponse | None = None
 
 
 class IssueUpdate(BaseModel):
@@ -172,6 +190,10 @@ class ProcessResponse(BaseModel):
     batch_id: str
     status: str
     message: str
+    job_id: str | None = None
+    job_status: str | None = None
+    # 同步模式（JOB_INLINE）下处理已经结束，前端不该再轮询。
+    inline: bool = False
 
 
 class WeKnoraStatus(BaseModel):

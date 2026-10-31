@@ -33,6 +33,24 @@ export function TasksPage() {
     },
   });
 
+  const jobsQuery = useQuery({
+    queryKey: ["jobs", "recent"],
+    queryFn: () => api.listJobs("", 30),
+    refetchInterval: (query) => {
+      const data = query.state.data ?? [];
+      return data.some((job) => ["queued", "running"].includes(job.status)) ? 2000 : false;
+    },
+  });
+
+  const activeJobs = useMemo(
+    () => (jobsQuery.data ?? []).filter((job) => ["queued", "running"].includes(job.status)),
+    [jobsQuery.data],
+  );
+  const batchNames = useMemo(
+    () => new Map((batchesQuery.data ?? []).map((batch) => [batch.id, batch.name])),
+    [batchesQuery.data],
+  );
+
   const filtered = useMemo(() => {
     const keyword = search.trim().toLowerCase();
     return (batchesQuery.data ?? []).filter((batch) => {
@@ -66,6 +84,38 @@ export function TasksPage() {
           新建处理
         </Link>
       </header>
+
+      {activeJobs.length > 0 && (
+        <div className="panel px-4 py-3.5">
+          <p className="text-[11px] font-medium uppercase tracking-[0.06em] text-faint">
+            正在执行
+          </p>
+          <ul className="mt-2.5 space-y-3">
+            {activeJobs.map((job) => (
+              <li key={job.id}>
+                <div className="flex items-center justify-between gap-3 text-[12px]">
+                  <Link
+                    to={job.batch_id ? `/batches/${job.batch_id}` : "/tasks"}
+                    className="min-w-0 truncate hover:underline"
+                  >
+                    {(job.batch_id && batchNames.get(job.batch_id)) || "处理任务"}
+                  </Link>
+                  <span className="shrink-0 text-faint">
+                    {job.status === "queued" ? "排队中" : `${job.progress}%`}
+                    {job.attempts > 1 ? ` · 第 ${job.attempts} 次尝试` : ""}
+                  </span>
+                </div>
+                <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-canvas">
+                  <div
+                    className="h-full rounded-full bg-accent transition-[width] duration-700"
+                    style={{ width: `${job.progress}%` }}
+                  />
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <div className="flex flex-col gap-3 rounded-[var(--radius-card)] border border-line bg-surface p-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex gap-1 overflow-x-auto" aria-label="任务状态筛选">

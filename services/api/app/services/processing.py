@@ -24,6 +24,7 @@ from app.services.extraction import (
     UnsupportedFileError,
     extract_sections,
 )
+from app.services.jobs import JobFatalError, report_progress
 
 MAX_UNITS_PER_ASSET = 80
 CHUNK_TARGET_CHARS = 900
@@ -582,15 +583,24 @@ def process_batch(
     session_factory: sessionmaker[Session],
     batch_id: str,
     settings: Settings | None = None,
+    *,
+    job_id: str | None = None,
 ) -> None:
+    """跑完整条处理管线。
+
+    `job_id` 非空时把进度写到任务上，界面才能显示"还在动"。
+    批次级的意外异常会被记到任务上并重新抛出，交给队列决定是否重试 ——
+    静默吞掉异常会让批次永远停在 processing。
+    """
     session = session_factory()
     try:
         batch = session.get(Batch, batch_id)
         if not batch:
-            return
+            raise JobFatalError("批次不存在，可能已被删除")
         batch.status = "processing"
         batch.error_message = None
         batch.engine_note = None
+        report_progress(session, job_id, progress=2, stage="parsing")
         session.commit()
 
         session.execute(delete(KnowledgeRelation).where(KnowledgeRelation.batch_id == batch.id))
@@ -613,7 +623,8 @@ def process_batch(
 
         _add_missing_classification_issues(session, batch)
         all_units: list[KnowledgeUnit] = []
-        for asset in assets:
+        total = len(assets) or 1
+        for index, asset in enumerate(assets, start=1):
             _, _ = _process_asset(session, batch, asset)
             session.flush()
             all_units.extend(
@@ -623,13 +634,25 @@ def process_batch(
                     .order_by(KnowledgeUnit.position)
                 )
             )
+            # 逐个文件提交，让界面能按文件推进度，而不是一直停在 2%。
+            report_progress(
+                session,
+                job_id,
+                progress=2 + int(68 * index / total),
+                stage="parsing",
+            )
+            session.commit()
 
         session.flush()
+        report_progress(session, job_id, progress=75, stage="enriching")
+        session.commit()
+
         pairs = _run_enrichment(session, batch, all_units, settings or get_settings())
         _build_relations(session, batch, all_units, skip_pairs=pairs)
         _refresh_batch_counts(session, batch)
         batch.status = "pending_review" if batch.open_issues else "ready"
         batch.updated_at = utcnow()
+        report_progress(session, job_id, progress=98, stage="finalizing")
         session.commit()
     except Exception as exc:  # noqa: BLE001
         session.rollback()
@@ -639,5 +662,6 @@ def process_batch(
             batch.error_message = f"处理任务失败：{exc}"
             batch.updated_at = utcnow()
             session.commit()
+        raise
     finally:
         session.close()

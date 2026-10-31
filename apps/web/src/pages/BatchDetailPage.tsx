@@ -59,6 +59,18 @@ const tabs: { key: TabKey; label: string }[] = [
   { key: "deliveries", label: "交付记录" },
 ];
 
+/** 任务阶段说人话：用户在等待时最想知道「现在卡在哪一步」。 */
+const jobStageLabels: Record<string, string> = {
+  starting: "正在准备",
+  parsing: "正在解析资料并切分知识片段",
+  enriching: "正在补全标题、摘要与知识关系",
+  finalizing: "正在汇总检查结果",
+  retrying: "等待自动重试",
+  requeued: "任务已重新排队",
+  done: "处理完成",
+  failed: "处理已停止",
+};
+
 const attributeKeys = [
   "province",
   "grade",
@@ -273,6 +285,18 @@ export function BatchDetailPage() {
   const processing = batch.status === "processing" || batch.status === "delivering";
   const attributes = attributesFor(batch);
 
+  // 处理中的提示统一由任务状态驱动：真进度比「读取—清洗—检查」的静态装饰可靠。
+  const processingTitle =
+    batch.status === "delivering"
+      ? "正在写入 WeKnora"
+      : batch.job?.status === "queued"
+        ? "排队中，等待开始"
+        : (batch.job?.stage && jobStageLabels[batch.job.stage]) || "正在读取和处理资料";
+  const processingHint =
+    batch.job && batch.job.attempts > 1
+      ? `第 ${batch.job.attempts} 次尝试，失败会自动重试。页面会自动更新。`
+      : "页面会自动更新，不需要停留在当前页面。";
+
   const primaryAction = () => {
     if (batch.status === "failed" || batch.status === "draft") {
       processMutation.mutate();
@@ -379,32 +403,41 @@ export function BatchDetailPage() {
       {batch.status === "failed" && batch.error_message && (
         <div className="rounded-[10px] border border-danger/25 bg-danger-soft px-4 py-3 text-[12px] leading-5 text-danger">
           <strong className="font-medium">处理没有完成：</strong> {batch.error_message}
+          {batch.job && batch.job.attempts > 0 && (
+            <span className="ml-1 text-danger/75">
+              （已自动尝试 {batch.job.attempts} 次）
+            </span>
+          )}
         </div>
       )}
 
       {processing && (
-        <div className="panel flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-3">
-            <span className="relative grid size-9 place-items-center rounded-full bg-accent-soft text-accent">
-              <span className="size-2 animate-ping rounded-full bg-accent/50" aria-hidden="true" />
-              <span className="absolute size-2 rounded-full bg-accent" aria-hidden="true" />
-            </span>
-            <div>
-              <p className="text-[13px] font-medium">
-                {batch.status === "delivering" ? "正在写入 WeKnora" : "正在读取和处理资料"}
-              </p>
-              <p className="mt-0.5 text-[11px] text-muted">
-                页面会自动更新。不需要停留在当前页面。
-              </p>
+        <div className="panel px-5 py-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-3">
+              <span className="relative grid size-9 place-items-center rounded-full bg-accent-soft text-accent">
+                <span className="size-2 animate-ping rounded-full bg-accent/50" aria-hidden="true" />
+                <span className="absolute size-2 rounded-full bg-accent" aria-hidden="true" />
+              </span>
+              <div>
+                <p className="text-[13px] font-medium">{processingTitle}</p>
+                <p className="mt-0.5 text-[11px] text-muted">{processingHint}</p>
+              </div>
             </div>
+            {batch.status === "processing" && batch.job && (
+              <span className="shrink-0 text-[12px] tabular-nums text-muted">
+                {batch.job.status === "queued" ? "排队中" : `${batch.job.progress}%`}
+              </span>
+            )}
           </div>
-          <div className="flex items-center gap-2 text-[11px] text-muted">
-            <span>读取</span>
-            <span className="h-px w-6 bg-line-strong" />
-            <span>清洗与拆分</span>
-            <span className="h-px w-6 bg-line-strong" />
-            <span>质量检查</span>
-          </div>
+          {batch.status === "processing" && batch.job && (
+            <div className="mt-3 h-1 overflow-hidden rounded-full bg-canvas">
+              <div
+                className="h-full rounded-full bg-accent transition-[width] duration-700"
+                style={{ width: `${batch.job.progress}%` }}
+              />
+            </div>
+          )}
         </div>
       )}
 

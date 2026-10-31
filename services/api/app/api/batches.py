@@ -7,7 +7,6 @@ from pathlib import Path
 
 from fastapi import (
     APIRouter,
-    BackgroundTasks,
     Depends,
     File,
     HTTPException,
@@ -29,6 +28,7 @@ from app.integrations.weknora import DeliveryDocument, DeliveryPayload, WeKnoraA
 from app.models import (
     Batch,
     Delivery,
+    Job,
     KnowledgeRelation,
     KnowledgeUnit,
     QualityIssue,
@@ -46,6 +46,7 @@ from app.schemas import (
     DeliveryResponse,
     IssueResponse,
     IssueUpdate,
+    JobResponse,
     ProcessResponse,
     RelationResponse,
     RelationUpdate,
@@ -53,7 +54,12 @@ from app.schemas import (
     UploadResult,
 )
 from app.services.extraction import SUPPORTED_TEXT_EXTENSIONS, UNSUPPORTED_PROCESSABLE_EXTENSIONS
-from app.services.processing import process_batch
+from app.services.jobs import (
+    KIND_PROCESS_BATCH,
+    enqueue,
+    find_active_job,
+    run_inline,
+)
 
 from .deps import Principal, get_principal, require_permission
 from .presenters import (
@@ -61,6 +67,7 @@ from .presenters import (
     batch_summary,
     delivery_response,
     issue_response,
+    job_response,
     relation_response,
     unit_response,
 )
@@ -119,6 +126,11 @@ def _get_batch_detail(session: Session, batch: Batch) -> dict:
         )
     )
 
+    # 只展示这个批次最近一次任务，历史重跑记录不占界面。
+    job = session.scalars(
+        select(Job).where(Job.batch_id == batch.id).order_by(Job.created_at.desc()).limit(1)
+    ).first()
+
     asset_names = {asset.id: asset.filename for asset in assets}
     unit_titles = {unit.id: unit.title for unit in units}
     severity_order = {"error": 0, "warning": 1, "info": 2}
@@ -155,6 +167,7 @@ def _get_batch_detail(session: Session, batch: Batch) -> dict:
             )
             for delivery in deliveries
         ],
+        "job": job_response(job) if job else None,
     }
 
 
@@ -361,7 +374,6 @@ async def upload_assets(
 @router.post("/batches/{batch_id}/process", response_model=ProcessResponse, status_code=202)
 def start_processing(
     batch_id: str,
-    background_tasks: BackgroundTasks,
     request: Request,
     session: Session = Depends(get_db),
     principal: Principal = Depends(require_permission(PERM_BATCH_WRITE)),
@@ -372,24 +384,57 @@ def start_processing(
     )
     if not asset_count:
         raise HTTPException(status_code=400, detail="请先添加资料")
-    if batch.status in {"processing", "delivering"}:
-        raise HTTPException(status_code=409, detail="批次正在处理中，请稍后查看进度")
+    if batch.status == "delivering":
+        raise HTTPException(status_code=409, detail="批次正在交付中，请稍后再试")
 
+    # 判断依据是「有没有活跃任务」而不是「批次状态」：进程被 kill 过之后
+    # 批次会停在 processing 但没有任务在跑，那种情况必须允许重新发起。
+    if find_active_job(session, kind=KIND_PROCESS_BATCH, batch_id=batch.id):
+        raise HTTPException(
+            status_code=409, detail="这个批次已有处理任务在排队或执行中，请稍后查看进度"
+        )
+
+    settings = request.app.state.settings
+    job = enqueue(
+        session,
+        kind=KIND_PROCESS_BATCH,
+        workspace_id=principal.workspace_id,
+        batch_id=batch.id,
+        max_attempts=settings.job_max_attempts,
+    )
     batch.status = "processing"
     batch.error_message = None
     batch.updated_at = utcnow()
     session.commit()
-    background_tasks.add_task(
-        process_batch,
-        request.app.state.session_factory,
-        batch.id,
-        request.app.state.settings,
-    )
+
+    # 同步模式：请求内跑完，行为与改造前一致（测试和小脚本用）。
+    if settings.job_inline:
+        run_inline(session, settings, job)
+        session.refresh(job)
+
     return {
         "batch_id": batch.id,
         "status": "processing",
-        "message": "AI 处理任务已开始",
+        "message": "AI 处理任务已开始" if not settings.job_inline else "AI 处理已完成",
+        "job_id": job.id,
+        "job_status": job.status,
+        "inline": settings.job_inline,
     }
+
+
+@router.get("/jobs", response_model=list[JobResponse])
+def list_jobs(
+    status: str | None = Query(default=None),
+    limit: int = Query(default=30, ge=1, le=100),
+    session: Session = Depends(get_db),
+    principal: Principal = Depends(get_principal),
+) -> list[dict]:
+    """当前工作区的处理任务，按创建时间倒序。"""
+    statement = select(Job).where(Job.workspace_id == principal.workspace_id)
+    if status:
+        statement = statement.where(Job.status == status)
+    statement = statement.order_by(Job.created_at.desc()).limit(limit)
+    return [job_response(job) for job in session.scalars(statement)]
 
 
 @router.patch("/issues/{issue_id}", response_model=IssueResponse)

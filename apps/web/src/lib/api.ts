@@ -8,8 +8,10 @@ import type {
   Delivery,
   Invitation,
   InvitationPreview,
+  Job,
   KnowledgeRelation,
   Member,
+  ProcessResult,
   QualityIssue,
   RegisterPayload,
   Role,
@@ -108,10 +110,13 @@ export const api = {
   },
 
   processBatch: (batchId: string) =>
-    request<{ batch_id: string; status: string; message: string }>(
-      `/batches/${batchId}/process`,
-      { method: "POST" },
-    ),
+    request<ProcessResult>(`/batches/${batchId}/process`, { method: "POST" }),
+
+  listJobs: (status = "", limit = 30) => {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (status) params.set("status", status);
+    return request<Job[]>(`/jobs?${params.toString()}`);
+  },
 
   updateIssue: (issueId: string, status: QualityIssue["status"]) =>
     request<QualityIssue>(`/issues/${issueId}`, jsonInit("PATCH", { status })),

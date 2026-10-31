@@ -23,6 +23,9 @@ def settings(tmp_path: Path) -> Settings:
         weknora_default_kb_id="demo-kb",
         bootstrap_email=BOOTSTRAP_EMAIL,
         bootstrap_password=BOOTSTRAP_PASSWORD,
+        # 多数用例关心的是处理结果，不是排队过程：请求内同步跑完，
+        # 语义与改造前一致。队列自身的行为由 test_jobs.py 单独验证。
+        job_inline=True,
     )
 
 

@@ -30,6 +30,18 @@ class Settings(BaseSettings):
     llm_max_units: int = 120
     llm_temperature: float = 0.2
 
+    # 后台任务队列。默认异步：POST /process 立即返回，由进程内 worker 取任务执行，
+    # 网页关掉、请求断开都不影响处理继续跑完。
+    # JOB_INLINE=true 时退化为同步执行（测试和小脚本用，行为等同改造前）。
+    job_inline: bool = False
+    # worker 线程数。大模型调用是主要耗时，默认 1 个避免把额度打满。
+    job_workers: int = 1
+    job_max_attempts: int = 3
+    job_retry_backoff_seconds: float = 5.0
+    # worker 崩溃后，running 状态超过这个时长就认为租约失效，任务放回队列。
+    job_lock_timeout_seconds: int = 600
+    job_poll_seconds: float = 1.0
+
     session_cookie_name: str = "kh_session"
     session_ttl_hours: int = 24 * 7
     cookie_secure: bool = False

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -9,6 +11,7 @@ from app.db import Base, build_engine, build_session_factory
 from app.migrations import upgrade_schema
 from app.schemas import HealthResponse
 from app.services.accounts import bootstrap
+from app.services.jobs import start_workers, stop_workers
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -20,10 +23,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     upgrade_schema(engine)
     bootstrap(session_factory, app_settings)
 
+    @asynccontextmanager
+    async def lifespan(application: FastAPI):
+        # worker 跟着应用生命周期走：随进程启动、随进程退出。
+        # 进程被杀之后，任务靠租约超时回收到队列，不会永久卡住。
+        workers = start_workers(application.state.session_factory, application.state.settings)
+        application.state.job_workers = workers
+        try:
+            yield
+        finally:
+            stop_workers(workers)
+
     app = FastAPI(
         title=app_settings.app_name,
         version="0.1.0",
         description="把原始资料加工成可供 WeKnora 和 AI Agent 使用的知识数据。",
+        lifespan=lifespan,
     )
     app.state.settings = app_settings
     app.state.engine = engine

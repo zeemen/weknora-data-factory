@@ -204,6 +204,8 @@ def build_settings() -> Settings:
         weknora_default_kb_id="eval-kb",
         bootstrap_email=BOOTSTRAP_EMAIL,
         bootstrap_password=BOOTSTRAP_PASSWORD,
+        # 评估直接调用 process_batch，不需要队列也不需要 worker 线程。
+        job_inline=True,
     )
 
 

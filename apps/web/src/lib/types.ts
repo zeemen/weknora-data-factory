@@ -165,6 +165,34 @@ export interface BatchDetail extends BatchSummary {
   issues: QualityIssue[];
   relations: KnowledgeRelation[];
   deliveries: Delivery[];
+  job: Job | null;
+}
+
+export type JobStatus = "queued" | "running" | "succeeded" | "failed" | "canceled";
+
+/** 后台处理任务。界面靠它回答「还在跑吗 / 重试第几次了 / 为什么失败」。 */
+export interface Job {
+  id: string;
+  kind: string;
+  status: JobStatus;
+  stage: string | null;
+  progress: number;
+  attempts: number;
+  max_attempts: number;
+  last_error: string | null;
+  batch_id: string | null;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+export interface ProcessResult {
+  batch_id: string;
+  status: string;
+  message: string;
+  job_id: string | null;
+  job_status: JobStatus | null;
+  inline: boolean;
 }
 
 export interface UploadResult {

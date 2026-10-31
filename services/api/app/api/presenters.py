@@ -5,11 +5,29 @@ from collections.abc import Iterable
 from app.models import (
     Batch,
     Delivery,
+    Job,
     KnowledgeRelation,
     KnowledgeUnit,
     QualityIssue,
     SourceAsset,
 )
+
+
+def job_response(job: Job) -> dict:
+    return {
+        "id": job.id,
+        "kind": job.kind,
+        "status": job.status,
+        "stage": job.stage,
+        "progress": job.progress,
+        "attempts": job.attempts,
+        "max_attempts": job.max_attempts,
+        "last_error": job.last_error,
+        "batch_id": job.batch_id,
+        "created_at": job.created_at,
+        "started_at": job.started_at,
+        "finished_at": job.finished_at,
+    }
 
 
 def batch_summary(batch: Batch, created_by_name: str | None = None) -> dict:

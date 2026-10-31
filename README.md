@@ -21,6 +21,7 @@
 - 在批次详情中确认问题、采用或驳回知识关系。
 - 通过 WeKnora 适配层完成交付；本地默认启用可追踪的演示模式。
 - 浏览数据任务、数据资产、数据源和交付记录。
+- 处理走后台任务队列：发起后立即返回，任务由进程内 worker 取走执行，页面显示阶段与进度；失败按退避自动重试，进程崩溃后任务会自动回收重排。
 - 带标注语料的抽取质量评估（[`evals/`](./evals/README.md)）：11 份教育、文旅、企业语料，可重复测量切分召回、类型准确率与关系命中。
 
 当前仍是开发版，尚未包含周期调度、OCR/ASR 处理和大规模任务队列。详见 [当前限制](#当前限制)。
@@ -175,6 +176,12 @@ make eval-report   # 写入 evals/report-rules.md
 | `LLM_MODEL` | 模型名称，例如 `deepseek-chat` |
 | `LLM_UNITS_PER_CALL` | 单次请求带几个知识片段，默认 6 |
 | `LLM_MAX_UNITS` | 单批次最多交给模型多少个片段，默认 120 |
+| `JOB_INLINE` | `true` 时处理在请求内同步跑完；默认 `false` 走队列 |
+| `JOB_WORKERS` | 进程内 worker 线程数，默认 1 |
+| `JOB_MAX_ATTEMPTS` | 单个任务最多尝试几次，默认 3 |
+| `JOB_RETRY_BACKOFF_SECONDS` | 重试退避基数，实际等待为 5s、10s、20s |
+| `JOB_LOCK_TIMEOUT_SECONDS` | 任务租约超时，超过就把 running 任务放回队列，默认 600 |
+| `JOB_POLL_SECONDS` | 队列空时的轮询间隔，默认 1 秒 |
 | `BOOTSTRAP_EMAIL` / `BOOTSTRAP_PASSWORD` | 首次启动创建的示范工作区管理员 |
 | `SESSION_TTL_HOURS` | 登录会话有效期，默认 168 小时 |
 | `COOKIE_SECURE` | HTTPS 部署时设为 `true` |
@@ -219,6 +226,17 @@ LLM_MODEL=deepseek-chat
 成本控制：`LLM_UNITS_PER_CALL` 决定一次带几个片段（太少浪费调用，太多容易漏项）；
 `LLM_MAX_UNITS` 是单批次上限，超出部分保留规则结果并写入处理说明。
 
+### 处理任务与重试
+
+发起处理只做一件事：把任务写进 `jobs` 表然后返回，接口耗时在毫秒级。真正的处理由进程内 worker 取走执行。
+
+- **不重复执行**：抢任务是一条带 `status='queued'` 条件的 UPDATE，多进程同时抢也只有一方成功。同一批次已有排队或执行中的任务时，再次发起返回 409。
+- **失败有退避**：单次失败按 5s、10s、20s 退避重试，超过 `JOB_MAX_ATTEMPTS` 才判死；判死后批次标记为失败并保留原因。
+- **崩溃可恢复**：worker 被 kill 后任务会停在 running，超过 `JOB_LOCK_TIMEOUT_SECONDS` 自动放回队列。批次若因此停在「处理中」但已无活跃任务，可以直接再次发起。
+- **进度是真的**：解析阶段按文件推进，模型阶段单独上报；界面显示的是任务实际进度，不是装饰动画。
+
+用数据库当队列而不是 Redis/Celery 是有意的：产品要「装起来就能用」，多背一个中间件意味着用户得先运维 Redis 才能处理第一份资料。代价是队列吞吐受数据库写入能力限制，SQLite 下并发处理多批次建议换 PostgreSQL。
+
 ## 主要 API
 
 | 方法 | 路径 | 作用 | 鉴权 |
@@ -241,8 +259,9 @@ LLM_MODEL=deepseek-chat
 | `POST` | `/api/v1/invitations/{token}/accept` | 接受邀请并登录 | 公开 |
 | `POST` | `/api/v1/batches` | 创建处理批次 | 需登录 |
 | `POST` | `/api/v1/batches/{id}/assets` | 上传资料 | 需登录 |
-| `POST` | `/api/v1/batches/{id}/process` | 启动 AI 处理 | 需登录 |
-| `GET` | `/api/v1/batches/{id}` | 获取批次、知识单元、问题和关系 | 需登录 |
+| `POST` | `/api/v1/batches/{id}/process` | 发起处理（入队，立即返回） | 需 `batch:write` |
+| `GET` | `/api/v1/batches/{id}` | 获取批次、知识单元、问题和关系，含当前任务状态 | 需登录 |
+| `GET` | `/api/v1/jobs` | 当前工作区的处理任务列表 | 需登录 |
 | `PATCH` | `/api/v1/issues/{id}` | 确认或忽略质量问题 | 需登录 |
 | `PATCH` | `/api/v1/relations/{id}` | 采用或驳回知识关系 | 需登录 |
 | `POST` | `/api/v1/batches/{id}/deliveries` | 交付到 WeKnora | 需登录 |
@@ -259,7 +278,7 @@ LLM_MODEL=deepseek-chat
 4. 一个账号当前只属于一个工作区，多工作区切换与跨组织授权尚未实现；成员只能被停用，不能彻底删除（保留审计痕迹）。
 5. 数据库表由 SQLAlchemy 启动时创建，缺失列由启动补丁处理；正式环境需要引入 Alembic 迁移。
 6. WeKnora 真实交付适配器已按官方文档实现，但必须以目标部署版本完成契约验证后启用。
-7. 大模型调用是同步的，批次内串行执行；大文件批量处理需要引入可重试队列、并发限流和按工作区的额度控制。
+7. 任务队列跑在应用进程内，用 `jobs` 表当队列，不依赖 Redis；多副本部署时靠抢锁避免重复执行，但跨进程的并发额度、按工作区限流和任务取消尚未实现。SQLite 在并发写时是单写者，多人同时处理多批次时建议换 PostgreSQL。
 
 ## 下一步
 
