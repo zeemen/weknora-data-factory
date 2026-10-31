@@ -34,6 +34,15 @@ export const engineLabels: Record<string, string> = {
   rules: "规则抽取",
 };
 
+/** 录音转写的证据：模型、语种、平均置信度与时间区间。 */
+export interface AsrMeta {
+  model: string;
+  language: string;
+  confidence: number;
+  start: number | null;
+  end: number | null;
+}
+
 export function unitSummary(unit: { metadata_json?: Record<string, unknown> }): string {
   const value = unit.metadata_json?.summary;
   return typeof value === "string" ? value : "";
@@ -47,6 +56,45 @@ export function unitOcrConfidence(unit: {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const confidence = (value as Record<string, unknown>).mean_confidence;
   return typeof confidence === "number" ? confidence : null;
+}
+
+/** 这段文字是从录音里听出来的吗。原生资料返回 null。 */
+export function unitAsr(unit: { metadata_json?: Record<string, unknown> }): AsrMeta | null {
+  const value = unit.metadata_json?.asr;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  return {
+    model: typeof record.model === "string" ? record.model : "",
+    language: typeof record.language === "string" ? record.language : "",
+    confidence: typeof record.mean_confidence === "number" ? record.mean_confidence : 0,
+    start: typeof record.start_seconds === "number" ? record.start_seconds : null,
+    end: typeof record.end_seconds === "number" ? record.end_seconds : null,
+  };
+}
+
+/** 音频里的位置，写成 00:12 / 1:02:05。 */
+export function formatTimecode(seconds: number): string {
+  const total = Math.max(0, Math.round(seconds));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const rest = total % 60;
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return hours > 0 ? `${hours}:${pad(minutes)}:${pad(rest)}` : `${pad(minutes)}:${pad(rest)}`;
+}
+
+/**
+ * 这段文字从哪里来：录音转写、视频画面识别、图片识别，还是原生文字。
+ * 交付给 Agent 前，人能据此判断哪些内容需要回去核对原件。
+ */
+export function unitSourceLabel(unit: {
+  metadata_json?: Record<string, unknown>;
+  source_locator?: string;
+}): string {
+  if (unitAsr(unit)) return "语音转写";
+  if (unitOcrConfidence(unit) !== null) {
+    return unit.source_locator?.includes("视频画面") ? "视频画面" : "图片识别";
+  }
+  return "";
 }
 
 export function unitTopics(unit: { metadata_json?: Record<string, unknown> }): string[] {

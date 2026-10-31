@@ -26,6 +26,14 @@ ocr = [
   # 不用像 pdf2image 那样再装一个 poppler。
   "pypdfium2>=4.30.0,<6.0.0",
 ]
+# 音频与视频：语音转写（Whisper 系）+ 关键帧抽取。
+# faster-whisper 走 CTranslate2 推理，不依赖 PyTorch（省 2GB）；
+# av 自带解码器，不需要系统装 ffmpeg 命令行。视频关键帧复用同一个 av。
+asr = [
+  "faster-whisper>=1.1.0,<2.0.0",
+  "av>=14.0.0,<20.0.0",
+  "numpy>=1.26.0,<3.0.0",
+]
 dev = [
   "pytest>=8.4.0,<9.0.0",
   "ruff>=0.12.0,<1.0.0",

@@ -226,9 +226,28 @@ class OcrCapability(BaseModel):
     lang: str
 
 
+class AsrCapability(BaseModel):
+    available: bool
+    engine: str
+    label: str
+    hint: str
+    model: str
+    language: str
+
+
+class VideoCapability(BaseModel):
+    available: bool
+    engine: str
+    label: str
+    hint: str
+    keyframes: bool
+
+
 class CapabilitiesResponse(BaseModel):
     extractor: ExtractorCapability
     ocr: OcrCapability
+    asr: AsrCapability
+    video: VideoCapability
 
 
 class UnitListResponse(BaseModel):

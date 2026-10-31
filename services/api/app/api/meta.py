@@ -9,7 +9,7 @@ from app.catalog import (
 )
 from app.integrations.llm import LLMClient
 from app.schemas import CapabilitiesResponse
-from app.services import ocr
+from app.services import asr, ocr, video
 
 router = APIRouter(prefix="/meta", tags=["meta"])
 
@@ -46,6 +46,25 @@ def get_capabilities(request: Request) -> dict:
             "hint": "OCR_ENABLED=false。图片与扫描件会作为待处理资料列出，不会被识别。",
         }
 
+    asr_info = asr.describe(settings.asr_model, settings.asr_language)
+    if not settings.asr_enabled:
+        asr_info = {
+            **asr_info,
+            "available": False,
+            "label": "语音转写已关闭",
+            "hint": "ASR_ENABLED=false。音频与视频会作为待处理资料列出，其中的语音不会被整理成文字。",
+        }
+    video_info = video.describe(settings.video_keyframes_enabled)
+    # 画面文字要靠 OCR 读出来，OCR 没装时不要说视频画面能处理。
+    if video_info["available"] and not ocr_info["available"]:
+        video_info = {
+            **video_info,
+            "available": False,
+            "label": "视频画面暂不可读",
+            "hint": "视频抽帧可运行，但读取画面上的文字需要 OCR 组件。",
+            "keyframes": False,
+        }
+
     return {
         "extractor": {
             "engine": "llm" if ready else "rules",
@@ -55,4 +74,6 @@ def get_capabilities(request: Request) -> dict:
             "hint": hint,
         },
         "ocr": ocr_info,
+        "asr": asr_info,
+        "video": video_info,
     }

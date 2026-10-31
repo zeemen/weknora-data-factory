@@ -35,6 +35,9 @@ SHORT_BODY_MIN_CHARS = 24
 # 图片识别的平均置信度低于这个值就开一条待确认项。识别错字不会被发现，
 # 只会被 Agent 直接引用出去，所以宁可不厌其烦地提醒。
 OCR_REVIEW_THRESHOLD = 0.75
+# 语音转写的同一道理，阈值稍低：口音与环境噪音天生拉低分数，
+# 但低于 0.65 基本意味着这段讲解需要人听着核对一遍。
+ASR_REVIEW_THRESHOLD = 0.65
 
 HEADING_PATTERN = re.compile(r"^\s{0,3}#{1,6}\s+\S")
 # 教材、教案、PDF 转出的资料里，小节标题多数是中文序号而不是 Markdown 的 #。
@@ -388,6 +391,30 @@ def _write_llm_relations(
     return pairs
 
 
+def _asr_prompt_for(batch: Batch, settings: Settings) -> str | None:
+    """把批次的分类属性做成语音转写的领域提示词。
+
+    中文同音字太多：「缠枝莲纹」会被听成「缠织莲文」、「景德镇窑」变成「景德镇姚」，
+    模型自己几乎纠不回来。Whisper 支持给一段上下文，把场馆名、学科、出版社这些
+    专有名词塞进去，实测能把这些专名纠回来（详见 scripts/check_asr.py 的对照输出）。
+
+    只放名词短语、不放整句话：提示词越长，模型把提示词内容当录音内容吐出来的
+    风险越高 —— 那是比同音字更难发现的脏数据。
+    """
+    parts: list[str] = []
+    for value in batch.attributes.values():
+        text = str(value).strip() if value is not None else ""
+        if text and text != "未确定" and text not in parts:
+            parts.append(text)
+    for item in (settings.asr_vocabulary or "").replace("，", ",").split(","):
+        item = item.strip()
+        if item and item not in parts:
+            parts.append(item)
+    if not parts:
+        return None
+    return f"以下是关于{'，'.join(parts)[:120]}的讲解录音。"
+
+
 def _process_asset(
     session: Session,
     batch: Batch,
@@ -396,8 +423,9 @@ def _process_asset(
 ) -> tuple[int, int]:
     issue_count = 0
     path = Path(asset.stored_path)
+    active = settings or get_settings()
     try:
-        sections = extract_sections(path, settings)
+        sections = extract_sections(path, active, hint=_asr_prompt_for(batch, active))
     except UnsupportedFileError as exc:
         asset.status = "needs_attention"
         asset.error_message = str(exc)
@@ -453,6 +481,22 @@ def _process_asset(
                 suggestion="对照原图核对错字，或换一份更清晰的原件重新上传。",
             )
             issue_count += 1
+        if section.asr and (section.asr.get("mean_confidence") or 0) < ASR_REVIEW_THRESHOLD:
+            _open_issue(
+                session,
+                batch,
+                asset_id=asset.id,
+                severity="warning",
+                code="low_asr_confidence",
+                title="语音转写质量偏低",
+                detail=(
+                    f"{asset.filename} 的 {section.locator} 平均转写置信度 "
+                    f"{round((section.asr.get('mean_confidence') or 0) * 100)}%，低于建议值 "
+                    f"{round(ASR_REVIEW_THRESHOLD * 100)}%。录音可能有噪音、口音或多人在说话。"
+                ),
+                suggestion="对照原始音视频听一遍这段内容，改掉听错的专有名词与数字。",
+            )
+            issue_count += 1
         detected = detect_attributes(section.text, batch.purpose)
         raw_chunks = _split_sections(section)
         # 页眉页脚不是知识，建成单元会直接污染交付内容。
@@ -463,7 +507,9 @@ def _process_asset(
             # 标题单独存 title，正文里不再重复标题行，避免预览和交付时出现两遍标题。
             body = _strip_headings(chunk) or chunk
             # 类型与主题仍按“标题 + 正文”判断，标题里的信号往往最强。
-            title = _dedupe_title(_title_for_chunk(chunk, section.title), used_titles)
+            # 转写片段没有标题这一层信息，用第一句话截断做标题比「取正文第一行 80 字」好读。
+            candidate = section.title if section.asr else _title_for_chunk(chunk, section.title)
+            title = _dedupe_title(candidate, used_titles)
             unit_type = infer_unit_type(chunk, batch.purpose, title)
             metadata = dict(batch.attributes)
             metadata.update(
@@ -486,6 +532,9 @@ def _process_asset(
                     "mean_confidence": round(section.ocr_confidence or 0.0, 3),
                     "locator": section.locator,
                 }
+            if section.asr:
+                # 同理：转写内容允许听错，交付后要能一眼看出这段来自录音的哪一秒。
+                metadata["asr"] = {**section.asr, "locator": section.locator}
             unit = KnowledgeUnit(
                 batch_id=batch.id,
                 asset_id=asset.id,
@@ -502,7 +551,9 @@ def _process_asset(
             session.flush()
             asset_units.append(unit)
 
-            if _is_stub_chunk(chunk):
+            # 短内容检查只针对文字资料：识别出来的画面标题、讲解片段本来就短，
+            # 按「内容过短」报警只会把待确认列表塞满噪音。识别质量另有低置信度检查。
+            if not section.ocr and not section.asr and _is_stub_chunk(chunk):
                 _open_issue(
                     session,
                     batch,

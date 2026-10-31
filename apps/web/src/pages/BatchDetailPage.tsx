@@ -24,12 +24,15 @@ import {
   engineLabels,
   formatBytes,
   formatDate,
+  formatTimecode,
   getErrorMessage,
   scopeLabels,
   statusMeta,
   truncate,
+  unitAsr,
   unitEntities,
   unitOcrConfidence,
+  unitSourceLabel,
   unitSummary,
   unitTopics,
   unitTypeLabels,
@@ -542,6 +545,7 @@ export function BatchDetailPage() {
                     const topics = unitTopics(unit);
                     const entities = unitEntities(unit);
                     const ocrConfidence = unitOcrConfidence(unit);
+                    const asrMeta = unitAsr(unit);
                     return (
                       <details
                         key={unit.id}
@@ -560,9 +564,20 @@ export function BatchDetailPage() {
                               {ocrConfidence !== null && (
                                 <span
                                   className="rounded-full border border-line px-2 py-0.5 text-[10px] text-muted"
-                                  title={`图片识别，平均置信度 ${Math.round(ocrConfidence * 100)}%`}
+                                  title={`${unitSourceLabel(unit)}，平均置信度 ${Math.round(ocrConfidence * 100)}%`}
                                 >
-                                  图片识别
+                                  {unitSourceLabel(unit) || "图片识别"}
+                                </span>
+                              )}
+                              {asrMeta && (
+                                <span
+                                  className="rounded-full border border-line px-2 py-0.5 text-[10px] text-muted"
+                                  title={`语音转写${asrMeta.model ? ` · Whisper ${asrMeta.model}` : ""}，平均置信度 ${Math.round(asrMeta.confidence * 100)}%`}
+                                >
+                                  语音转写
+                                  {asrMeta.start !== null && asrMeta.end !== null
+                                    ? ` ${formatTimecode(asrMeta.start)}–${formatTimecode(asrMeta.end)}`
+                                    : ""}
                                 </span>
                               )}
                             </span>

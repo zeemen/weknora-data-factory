@@ -224,9 +224,28 @@ export interface OcrCapability {
   lang: string;
 }
 
+export interface AsrCapability {
+  available: boolean;
+  engine: string;
+  label: string;
+  hint: string;
+  model: string;
+  language: string;
+}
+
+export interface VideoCapability {
+  available: boolean;
+  engine: string;
+  label: string;
+  hint: string;
+  keyframes: boolean;
+}
+
 export interface Capabilities {
   extractor: ExtractorCapability;
   ocr: OcrCapability;
+  asr: AsrCapability;
+  video: VideoCapability;
 }
 
 export interface UnitList {

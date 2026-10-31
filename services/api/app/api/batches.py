@@ -54,9 +54,11 @@ from app.schemas import (
     UploadResult,
 )
 from app.services.extraction import (
+    AUDIO_EXTENSIONS,
     IMAGE_EXTENSIONS,
     SUPPORTED_TEXT_EXTENSIONS,
     UNSUPPORTED_PROCESSABLE_EXTENSIONS,
+    VIDEO_EXTENSIONS,
 )
 from app.services.jobs import (
     KIND_PROCESS_BATCH,
@@ -81,7 +83,11 @@ router = APIRouter(tags=["batches"])
 # 图片和音视频都允许上传：能处理的直接处理，不能处理的会进入质量队列让人看见，
 # 而不是在上传时被静默拒绝 —— 用户需要知道「这份资料我收到了，但还需要你处理」。
 ALLOWED_EXTENSIONS = (
-    SUPPORTED_TEXT_EXTENSIONS | IMAGE_EXTENSIONS | UNSUPPORTED_PROCESSABLE_EXTENSIONS
+    SUPPORTED_TEXT_EXTENSIONS
+    | IMAGE_EXTENSIONS
+    | AUDIO_EXTENSIONS
+    | VIDEO_EXTENSIONS
+    | UNSUPPORTED_PROCESSABLE_EXTENSIONS
 )
 MAX_FILES_PER_REQUEST = 20
 

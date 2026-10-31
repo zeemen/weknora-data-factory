@@ -53,6 +53,39 @@ class Settings(BaseSettings):
     # 单份 PDF 最多 OCR 多少页，防止几百页扫描件把队列钉死。
     ocr_max_pages: int = 40
 
+    # 音频与视频的语音转写（faster-whisper，进程内推理）。放在可选依赖 [asr] 里，
+    # 没装时如实报告「未安装」，不会把音频伪造成「已处理」。
+    asr_enabled: bool = True
+    # 模型规格。small 约 460MB、medium 约 1.5GB，中文讲解词 medium 明显更准但慢 2–3 倍。
+    # 也可以直接填本地模型目录，内网部署时不用联网下载。
+    asr_model: str = "small"
+    # 空字符串表示自动识别语种。产品主要场景是中文讲解与课堂，默认锁定 zh，
+    # 避免短视频里的人声过短时被误判成日文、韩文。
+    asr_language: str = "zh"
+    asr_device: str = "cpu"
+    asr_compute_type: str = "int8"
+    asr_beam_size: int = 5
+    # Silero VAD：跳过静音段。讲解视频里静音常占一半时长，不跳就是白烧 CPU。
+    asr_vad_filter: bool = True
+    # 低于该置信度的句子直接丢弃：听错的字比没有更危险，会被 Agent 当原文引用。
+    asr_min_confidence: float = 0.35
+    # 单份音视频最多转写多少秒，防止两小时的会议录音把队列钉死。
+    asr_max_seconds: int = 5400
+    # 转写提示词里额外补的专有名词（逗号分隔），例如展品名、朝代、专业术语。
+    # 批次上的分类属性会自动加入，这里只补属性里没有的词。
+    asr_vocabulary: str = ""
+
+    # 视频关键帧：按画面变化抽取画面文字。需要同一套可选依赖（PyAV）。
+    video_keyframes_enabled: bool = True
+    video_keyframe_max: int = 24
+    # 相邻帧缩略图平均灰度差超过该比例，判为画面变化（0–1）。
+    video_keyframe_threshold: float = 0.12
+    # 两个关键帧之间的最短间隔，避免翻页动画连出七八张同一页。
+    video_keyframe_min_gap_seconds: float = 2.0
+    video_sample_seconds: float = 1.0
+    # 只分析视频前多少秒的画面，长视频后面的画面留给下一轮处理。
+    video_max_seconds: int = 1800
+
     session_cookie_name: str = "kh_session"
     session_ttl_hours: int = 24 * 7
     cookie_secure: bool = False

@@ -565,7 +565,7 @@ export function HomePage() {
                   type="file"
                   multiple
                   className="hidden"
-                  accept=".pdf,.docx,.xlsx,.pptx,.txt,.md,.markdown,.csv,.json,.png,.jpg,.jpeg,.gif,.webp,.mp3,.wav,.m4a,.flac,.ogg,.mp4,.mov"
+                  accept=".pdf,.docx,.xlsx,.pptx,.txt,.md,.markdown,.csv,.json,.png,.jpg,.jpeg,.gif,.webp,.mp3,.wav,.m4a,.flac,.ogg,.aac,.aiff,.opus,.mp4,.mov,.mkv,.webm,.avi,.m4v"
                   onChange={(event) => {
                     if (event.target.files) addFiles(event.target.files);
                     event.target.value = "";
@@ -693,20 +693,28 @@ export function HomePage() {
                 )}
               </span>
             </div>
-            {capabilitiesQuery.data && !capabilitiesQuery.data.ocr.available && (
-              <div className="mt-2 flex items-start gap-2 border-t border-line pt-3 text-[11px] leading-5 text-muted">
-                <span
-                  className="mt-[7px] size-1.5 shrink-0 rounded-full bg-line-strong"
-                  aria-hidden="true"
-                />
-                <span>
-                  <span className="font-medium text-ink">图片识别未启用</span>
-                  <span className="mt-0.5 block text-faint">
-                    {capabilitiesQuery.data.ocr.hint}
-                  </span>
-                </span>
-              </div>
-            )}
+            {capabilitiesQuery.data &&
+              [
+                { key: "ocr", title: "图片识别未启用", info: capabilitiesQuery.data.ocr },
+                { key: "asr", title: "语音转写未启用", info: capabilitiesQuery.data.asr },
+                { key: "video", title: "视频画面暂不可读", info: capabilitiesQuery.data.video },
+              ]
+                .filter((item) => !item.info.available)
+                .map((item) => (
+                  <div
+                    key={item.key}
+                    className="mt-2 flex items-start gap-2 border-t border-line pt-3 text-[11px] leading-5 text-muted"
+                  >
+                    <span
+                      className="mt-[7px] size-1.5 shrink-0 rounded-full bg-line-strong"
+                      aria-hidden="true"
+                    />
+                    <span>
+                      <span className="font-medium text-ink">{item.title}</span>
+                      <span className="mt-0.5 block text-faint">{item.info.hint}</span>
+                    </span>
+                  </div>
+                ))}
           </div>
 
           <div className="rounded-[var(--radius-card)] border border-line bg-surface p-5">

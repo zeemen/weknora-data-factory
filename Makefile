@@ -1,7 +1,7 @@
 PYTHON := .venv/bin/python
 PIP := .venv/bin/pip
 
-.PHONY: install install-api install-web install-ocr dev-api dev-web test test-api test-web lint lint-all build eval eval-report check-ocr
+.PHONY: install install-api install-web install-ocr install-asr dev-api dev-web test test-api test-web lint lint-all build eval eval-report check-ocr check-asr
 
 install: install-api install-web
 
@@ -13,9 +13,17 @@ install-api:
 install-ocr:
 	$(PIP) install -e "./services/api[ocr]"
 
+# 音频与视频的语音转写与关键帧，可选。首次转写会自动下载 Whisper 模型权重。
+install-asr:
+	$(PIP) install -e "./services/api[asr]"
+
 # 用真实 PaddleOCR 识别一张样图，确认引擎可用（单元测试里 OCR 是 mock 的）。
 check-ocr:
 	$(PYTHON) scripts/check_ocr.py
+
+# 用真实 Whisper 转写一段合成语音和合成视频，确认音视频链路可用。
+check-asr:
+	$(PYTHON) scripts/check_asr.py
 
 install-web:
 	pnpm --dir apps/web install
