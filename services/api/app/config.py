@@ -42,6 +42,17 @@ class Settings(BaseSettings):
     job_lock_timeout_seconds: int = 600
     job_poll_seconds: float = 1.0
 
+    # 图片与扫描件识别。PaddleOCR 装在可选依赖 [ocr] 里，没装时如实报告「未安装」，
+    # 不会把图片伪造成「已处理」。开关只是允许关掉，实现能力仍取决于依赖是否安装。
+    ocr_enabled: bool = True
+    ocr_lang: str = "ch"
+    # 低于这个置信度的识别行直接丢弃：错字比没有更危险，会污染交付给 Agent 的正文。
+    ocr_min_confidence: float = 0.5
+    # 扫描件渲染精度。200 DPI 对小字号教材正文足够，再高只是变慢。
+    ocr_pdf_dpi: int = 200
+    # 单份 PDF 最多 OCR 多少页，防止几百页扫描件把队列钉死。
+    ocr_max_pages: int = 40
+
     session_cookie_name: str = "kh_session"
     session_ttl_hours: int = 24 * 7
     cookie_secure: bool = False

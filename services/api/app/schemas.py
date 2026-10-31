@@ -218,8 +218,17 @@ class ExtractorCapability(BaseModel):
     hint: str
 
 
+class OcrCapability(BaseModel):
+    available: bool
+    engine: str
+    label: str
+    hint: str
+    lang: str
+
+
 class CapabilitiesResponse(BaseModel):
     extractor: ExtractorCapability
+    ocr: OcrCapability
 
 
 class UnitListResponse(BaseModel):

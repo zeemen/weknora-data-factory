@@ -39,6 +39,16 @@ export function unitSummary(unit: { metadata_json?: Record<string, unknown> }): 
   return typeof value === "string" ? value : "";
 }
 
+/** 这一段是图片识别出来的吗，识别平均置信度多少。原生文字层返回 null。 */
+export function unitOcrConfidence(unit: {
+  metadata_json?: Record<string, unknown>;
+}): number | null {
+  const value = unit.metadata_json?.ocr;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const confidence = (value as Record<string, unknown>).mean_confidence;
+  return typeof confidence === "number" ? confidence : null;
+}
+
 export function unitTopics(unit: { metadata_json?: Record<string, unknown> }): string[] {
   const value = unit.metadata_json?.topics;
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];

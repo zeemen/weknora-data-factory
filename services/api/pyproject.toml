@@ -17,6 +17,15 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# 图片与扫描件识别。单独放成可选依赖：paddle 全家桶体积大（数百 MB），
+# 只处理文字资料的用户没必要为它付安装成本。没装时系统会如实报告「未安装」。
+ocr = [
+  "paddlepaddle>=3.3.0,<4.0.0",
+  "paddleocr>=3.7.0,<4.0.0",
+  # 扫描版 PDF 需要先渲染成图片；pypdfium2 是自带二进制的 wheel，
+  # 不用像 pdf2image 那样再装一个 poppler。
+  "pypdfium2>=4.30.0,<6.0.0",
+]
 dev = [
   "pytest>=8.4.0,<9.0.0",
   "ruff>=0.12.0,<1.0.0",

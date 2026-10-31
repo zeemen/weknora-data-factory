@@ -29,6 +29,7 @@ import {
   statusMeta,
   truncate,
   unitEntities,
+  unitOcrConfidence,
   unitSummary,
   unitTopics,
   unitTypeLabels,
@@ -540,6 +541,7 @@ export function BatchDetailPage() {
                     const summary = unitSummary(unit);
                     const topics = unitTopics(unit);
                     const entities = unitEntities(unit);
+                    const ocrConfidence = unitOcrConfidence(unit);
                     return (
                       <details
                         key={unit.id}
@@ -555,6 +557,14 @@ export function BatchDetailPage() {
                               <PlainBadge>
                                 {unitTypeLabels[unit.unit_type] ?? unit.unit_type}
                               </PlainBadge>
+                              {ocrConfidence !== null && (
+                                <span
+                                  className="rounded-full border border-line px-2 py-0.5 text-[10px] text-muted"
+                                  title={`图片识别，平均置信度 ${Math.round(ocrConfidence * 100)}%`}
+                                >
+                                  图片识别
+                                </span>
+                              )}
                             </span>
                             <span className="mt-1 block truncate text-[11px] text-muted">
                               {summary || truncate(unit.content.replace(/\n/g, " "), 110)}

@@ -693,6 +693,20 @@ export function HomePage() {
                 )}
               </span>
             </div>
+            {capabilitiesQuery.data && !capabilitiesQuery.data.ocr.available && (
+              <div className="mt-2 flex items-start gap-2 border-t border-line pt-3 text-[11px] leading-5 text-muted">
+                <span
+                  className="mt-[7px] size-1.5 shrink-0 rounded-full bg-line-strong"
+                  aria-hidden="true"
+                />
+                <span>
+                  <span className="font-medium text-ink">图片识别未启用</span>
+                  <span className="mt-0.5 block text-faint">
+                    {capabilitiesQuery.data.ocr.hint}
+                  </span>
+                </span>
+              </div>
+            )}
           </div>
 
           <div className="rounded-[var(--radius-card)] border border-line bg-surface p-5">

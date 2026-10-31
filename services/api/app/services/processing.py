@@ -32,6 +32,9 @@ CHUNK_TARGET_CHARS = 900
 CHUNK_MIN_CHARS = 60
 # 有标题的片段：去掉标题后正文低于该长度，说明标题下面其实没有内容。
 SHORT_BODY_MIN_CHARS = 24
+# 图片识别的平均置信度低于这个值就开一条待确认项。识别错字不会被发现，
+# 只会被 Agent 直接引用出去，所以宁可不厌其烦地提醒。
+OCR_REVIEW_THRESHOLD = 0.75
 
 HEADING_PATTERN = re.compile(r"^\s{0,3}#{1,6}\s+\S")
 # 教材、教案、PDF 转出的资料里，小节标题多数是中文序号而不是 Markdown 的 #。
@@ -190,6 +193,15 @@ def _strip_headings(content: str) -> str:
 
 
 def _title_for_chunk(content: str, fallback: str) -> str:
+    """取片段标题。
+
+    连续多个标题行（章 → 节 → 小节）时取**最后一个**：它是离正文最近的层级。
+    取最外层大标题会让几个小节看起来是同一件事，而且内层小节名会随标题行
+    一起被剥掉，读者就再也看不到「一、赵爽弦图」这个信息了。
+    """
+    headings = [line.strip() for line in content.splitlines() if _is_heading(line)]
+    if headings:
+        return headings[-1].lstrip("#").strip()[:80]
     for line in content.splitlines():
         normalized = line.strip().lstrip("#").strip()
         if normalized:
@@ -376,11 +388,16 @@ def _write_llm_relations(
     return pairs
 
 
-def _process_asset(session: Session, batch: Batch, asset: SourceAsset) -> tuple[int, int]:
+def _process_asset(
+    session: Session,
+    batch: Batch,
+    asset: SourceAsset,
+    settings: Settings | None = None,
+) -> tuple[int, int]:
     issue_count = 0
     path = Path(asset.stored_path)
     try:
-        sections = extract_sections(path)
+        sections = extract_sections(path, settings)
     except UnsupportedFileError as exc:
         asset.status = "needs_attention"
         asset.error_message = str(exc)
@@ -418,6 +435,24 @@ def _process_asset(session: Session, batch: Batch, asset: SourceAsset) -> tuple[
     total_chunks = 0
     skipped_noise = 0
     for section in sections:
+        # 机器识别的文字允许有错字，可信度低于阈值时必须让人工看一眼，
+        # 而不是当成正常内容交付给 Agent。
+        if section.ocr and (section.ocr_confidence or 0) < OCR_REVIEW_THRESHOLD:
+            _open_issue(
+                session,
+                batch,
+                asset_id=asset.id,
+                severity="warning",
+                code="low_ocr_confidence",
+                title="图片识别质量偏低",
+                detail=(
+                    f"{asset.filename} 的 {section.locator} 平均识别置信度 "
+                    f"{round((section.ocr_confidence or 0) * 100)}%，低于建议值 "
+                    f"{round(OCR_REVIEW_THRESHOLD * 100)}%。"
+                ),
+                suggestion="对照原图核对错字，或换一份更清晰的原件重新上传。",
+            )
+            issue_count += 1
         detected = detect_attributes(section.text, batch.purpose)
         raw_chunks = _split_sections(section)
         # 页眉页脚不是知识，建成单元会直接污染交付内容。
@@ -444,6 +479,13 @@ def _process_asset(session: Session, batch: Batch, asset: SourceAsset) -> tuple[
             )
             confidence = section.confidence
             metadata["pipeline_version"] = "deterministic-0.1"
+            if section.ocr:
+                # 让下游知道这段是识别出来的：排查错字时优先看这些单元。
+                metadata["ocr"] = {
+                    "engine": "paddleocr",
+                    "mean_confidence": round(section.ocr_confidence or 0.0, 3),
+                    "locator": section.locator,
+                }
             unit = KnowledgeUnit(
                 batch_id=batch.id,
                 asset_id=asset.id,
@@ -625,7 +667,7 @@ def process_batch(
         all_units: list[KnowledgeUnit] = []
         total = len(assets) or 1
         for index, asset in enumerate(assets, start=1):
-            _, _ = _process_asset(session, batch, asset)
+            _, _ = _process_asset(session, batch, asset, settings or get_settings())
             session.flush()
             all_units.extend(
                 session.scalars(

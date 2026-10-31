@@ -9,6 +9,7 @@ from app.catalog import (
 )
 from app.integrations.llm import LLMClient
 from app.schemas import CapabilitiesResponse
+from app.services import ocr
 
 router = APIRouter(prefix="/meta", tags=["meta"])
 
@@ -36,6 +37,15 @@ def get_capabilities(request: Request) -> dict:
         hint = "已开启大模型，但缺少接口地址或模型名，处理时会退回规则抽取。"
     else:
         hint = "当前使用规则抽取：切分、分类与检查可靠，但摘要和关系判断不如大模型。"
+    ocr_info = ocr.describe(settings.ocr_lang)
+    if not settings.ocr_enabled:
+        ocr_info = {
+            **ocr_info,
+            "available": False,
+            "label": "OCR 已关闭",
+            "hint": "OCR_ENABLED=false。图片与扫描件会作为待处理资料列出，不会被识别。",
+        }
+
     return {
         "extractor": {
             "engine": "llm" if ready else "rules",
@@ -43,5 +53,6 @@ def get_capabilities(request: Request) -> dict:
             "model": client.model if ready else "",
             "enabled": settings.llm_enabled,
             "hint": hint,
-        }
+        },
+        "ocr": ocr_info,
     }

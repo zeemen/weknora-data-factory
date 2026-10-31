@@ -216,8 +216,17 @@ export interface ExtractorCapability {
   hint: string;
 }
 
+export interface OcrCapability {
+  available: boolean;
+  engine: string;
+  label: string;
+  hint: string;
+  lang: string;
+}
+
 export interface Capabilities {
   extractor: ExtractorCapability;
+  ocr: OcrCapability;
 }
 
 export interface UnitList {

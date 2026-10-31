@@ -1,13 +1,21 @@
 PYTHON := .venv/bin/python
 PIP := .venv/bin/pip
 
-.PHONY: install install-api install-web dev-api dev-web test test-api test-web lint lint-all build eval eval-report
+.PHONY: install install-api install-web install-ocr dev-api dev-web test test-api test-web lint lint-all build eval eval-report check-ocr
 
 install: install-api install-web
 
 install-api:
 	python3 -m venv .venv
 	$(PIP) install -e "./services/api[dev]"
+
+# 图片与扫描件识别，可选。paddle 全家桶有几百 MB，不需要就别装。
+install-ocr:
+	$(PIP) install -e "./services/api[ocr]"
+
+# 用真实 PaddleOCR 识别一张样图，确认引擎可用（单元测试里 OCR 是 mock 的）。
+check-ocr:
+	$(PYTHON) scripts/check_ocr.py
 
 install-web:
 	pnpm --dir apps/web install
