@@ -216,3 +216,92 @@ def test_unsupported_image_is_visible_as_quality_issue(client):
     detail = client.get(f"/api/v1/batches/{batch['id']}").json()
     assert detail["assets"][0]["status"] == "needs_attention"
     assert any(issue["severity"] == "error" for issue in detail["issues"])
+
+
+def deliver(client, batch_id):
+    response = client.post(
+        f"/api/v1/batches/{batch_id}/deliveries",
+        json={"kb_id": "kb-demo", "kb_name": "初中数学知识库"},
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def join_as(client, email: str, role: str):
+    """邀请一个成员并登录，用来验证"谁能做什么"真的在接口层拦住了。"""
+    from fastapi.testclient import TestClient
+
+    invitation = client.post(
+        "/api/v1/members/invitations", json={"email": email, "role": role}
+    ).json()
+    token = invitation["invite_path"].rsplit("/", 1)[-1]
+    member = TestClient(client.app)
+    accepted = member.post(
+        f"/api/v1/invitations/{token}/accept",
+        json={"password": "Passw0rd123", "name": f"{role} 成员"},
+    )
+    assert accepted.status_code == 201, accepted.text
+    return member
+
+
+def test_revoke_delivery_returns_batch_to_ready(client):
+    batch = create_batch(client)
+    upload(client, batch["id"])
+    process(client, batch["id"])
+    delivery = deliver(client, batch["id"])
+    assert delivery["revoked_at"] is None
+
+    response = client.post(
+        f"/api/v1/deliveries/{delivery['id']}/revoke", json={"reason": "正文错字已改，需重新导入"}
+    )
+
+    assert response.status_code == 200, response.text
+    revoked = response.json()
+    assert revoked["revoked_at"] is not None
+    assert revoked["revoked_by_name"] == "管理员"
+    assert "正文错字已改" in revoked["revoke_message"]
+
+    detail = client.get(f"/api/v1/batches/{batch['id']}").json()
+    # 撤回之后内容还在，只是目标库里没有了：批次回到"可交付"，改完能再导一次。
+    assert detail["status"] == "ready"
+    assert detail["deliveries"][0]["revoked_at"] is not None
+
+
+def test_revoke_twice_is_rejected(client):
+    batch = create_batch(client)
+    upload(client, batch["id"])
+    process(client, batch["id"])
+    delivery = deliver(client, batch["id"])
+    first = client.post(f"/api/v1/deliveries/{delivery['id']}/revoke", json={})
+    assert first.status_code == 200, first.text
+
+    second = client.post(f"/api/v1/deliveries/{delivery['id']}/revoke", json={})
+
+    assert second.status_code == 409
+
+
+def test_editor_cannot_revoke_delivery(client):
+    batch = create_batch(client)
+    upload(client, batch["id"])
+    process(client, batch["id"])
+    delivery = deliver(client, batch["id"])
+    editor = join_as(client, "editor@example.com", "editor")
+    try:
+        response = editor.post(f"/api/v1/deliveries/{delivery['id']}/revoke", json={})
+    finally:
+        editor.close()
+
+    # 「谁加工、谁放行」在接口层分开：编辑能改内容，但撤不撤由有交付权限的人定。
+    assert response.status_code == 403
+
+
+def test_revoke_delivery_from_other_workspace_is_404(client, tenant_factory):
+    batch = create_batch(client)
+    upload(client, batch["id"])
+    process(client, batch["id"])
+    delivery = deliver(client, batch["id"])
+    other = tenant_factory(workspace_name="别的工作区", email="revoke@example.com")
+
+    response = other.post(f"/api/v1/deliveries/{delivery['id']}/revoke", json={})
+
+    assert response.status_code == 404

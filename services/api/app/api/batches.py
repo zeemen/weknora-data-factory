@@ -15,7 +15,7 @@ from fastapi import (
     UploadFile,
 )
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from app.catalog import (
     find_chain,
@@ -33,6 +33,7 @@ from app.models import (
     KnowledgeUnit,
     QualityIssue,
     SourceAsset,
+    SourceFeed,
     User,
     utcnow,
 )
@@ -44,6 +45,7 @@ from app.schemas import (
     BatchSummary,
     DeliveryCreate,
     DeliveryResponse,
+    DeliveryRevoke,
     IssueResponse,
     IssueUpdate,
     JobResponse,
@@ -153,6 +155,7 @@ def _get_batch_detail(session: Session, batch: Batch) -> dict:
     # 审计痕迹要显示“谁做的”，这里一次性把涉及的用户名取出来，避免逐条查询。
     actor_ids = {batch.created_by, *(issue.resolved_by for issue in issues)}
     actor_ids |= {delivery.created_by for delivery in deliveries}
+    actor_ids |= {delivery.revoked_by for delivery in deliveries}
     actor_ids.discard(None)
     actor_names: dict[str, str] = {}
     if actor_ids:
@@ -160,8 +163,16 @@ def _get_batch_detail(session: Session, batch: Batch) -> dict:
             session.execute(select(User.id, User.name).where(User.id.in_(actor_ids))).all()
         )
 
+    feed_name = None
+    if batch.source_feed_id:
+        feed_name = session.scalar(
+            select(SourceFeed.name).where(SourceFeed.id == batch.source_feed_id)
+        )
+
     return {
-        **batch_summary(batch, actor_names.get(batch.created_by or "")),
+        **batch_summary(
+            batch, actor_names.get(batch.created_by or ""), feed_name
+        ),
         "assets": [asset_response(asset) for asset in assets],
         "units": [unit_response(unit, asset_names.get(unit.asset_id)) for unit in units],
         "issues": [
@@ -177,7 +188,10 @@ def _get_batch_detail(session: Session, batch: Batch) -> dict:
         ],
         "deliveries": [
             delivery_response(
-                delivery, batch.name, actor_names.get(delivery.created_by or "")
+                delivery,
+                batch.name,
+                actor_names.get(delivery.created_by or ""),
+                actor_names.get(delivery.revoked_by or ""),
             )
             for delivery in deliveries
         ],
@@ -629,23 +643,86 @@ async def create_delivery(
     return delivery_response(delivery, batch.name, principal.user.name)
 
 
+@router.post("/deliveries/{delivery_id}/revoke", response_model=DeliveryResponse)
+async def revoke_delivery(
+    delivery_id: str,
+    payload: DeliveryRevoke,
+    request: Request,
+    session: Session = Depends(get_db),
+    principal: Principal = Depends(require_permission(PERM_DELIVER)),
+) -> dict:
+    """把一次导入从目标知识库撤回。
+
+    为什么这件事必须做：改完正文重新导入之后，旧版本还留在知识库里，
+    Agent 检索到的是两份互相矛盾的答案。交付一旦可逆，才谈得上"更新"。
+
+    撤销失败不做任何美化：状态、消息原样返回，delivery 记录保持"已完成"，
+    界面会显示失败原因，人可以去 WeKnora 侧人工处理。
+    """
+    delivery = session.get(Delivery, delivery_id)
+    if delivery is None or delivery.batch_id is None:
+        raise HTTPException(status_code=404, detail="交付记录不存在")
+    batch = _get_batch_or_404(session, delivery.batch_id, principal.workspace_id)
+    if delivery.revoked_at is not None:
+        raise HTTPException(status_code=409, detail="这次交付已经撤销过了")
+    if delivery.status != "completed":
+        raise HTTPException(status_code=409, detail="只有已完成的交付才能撤销")
+
+    settings = request.app.state.settings
+    adapter = WeKnoraAdapter(settings)
+    try:
+        outcome = await adapter.revoke(
+            knowledge_base_id=delivery.target_kb_id,
+            external_ids=list(delivery.external_ids or []),
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"撤销请求失败：{exc}") from exc
+
+    if outcome.status != "completed":
+        # 目标库里可能已经删了一半。如实记录，不写 revoked_at。
+        delivery.revoke_message = outcome.message
+        batch.updated_at = utcnow()
+        session.commit()
+        raise HTTPException(status_code=502, detail=outcome.message)
+
+    delivery.revoked_at = utcnow()
+    delivery.revoked_by = principal.user.id
+    delivery.revoke_message = outcome.message + (f"（{payload.reason}）" if payload.reason else "")
+    # 批次回到"可交付"：内容还在，只是目标库里没有了，人可以改完再导一次。
+    if batch.status == "delivered":
+        batch.status = "ready"
+    batch.updated_at = utcnow()
+    session.commit()
+    session.refresh(delivery)
+    return delivery_response(delivery, batch.name, delivery_actor_name(session, delivery), principal.user.name)
+
+
+def delivery_actor_name(session: Session, delivery: Delivery) -> str | None:
+    if not delivery.created_by:
+        return None
+    return session.scalar(select(User.name).where(User.id == delivery.created_by))
+
+
 @router.get("/deliveries", response_model=list[DeliveryResponse])
 def list_deliveries(
     limit: int = Query(default=50, ge=1, le=100),
     session: Session = Depends(get_db),
     principal: Principal = Depends(get_principal),
 ) -> list[dict]:
+    creator = aliased(User)
+    revoker = aliased(User)
     rows = session.execute(
-        select(Delivery, Batch.name, User.name)
+        select(Delivery, Batch.name, creator.name, revoker.name)
         .join(Batch, Delivery.batch_id == Batch.id)
-        .outerjoin(User, User.id == Delivery.created_by)
+        .outerjoin(creator, creator.id == Delivery.created_by)
+        .outerjoin(revoker, revoker.id == Delivery.revoked_by)
         .where(Batch.workspace_id == principal.workspace_id)
         .order_by(Delivery.created_at.desc())
         .limit(limit)
     ).all()
     return [
-        delivery_response(delivery, batch_name, creator_name)
-        for delivery, batch_name, creator_name in rows
+        delivery_response(delivery, batch_name, creator_name, revoker_name)
+        for delivery, batch_name, creator_name, revoker_name in rows
     ]
 
 

@@ -16,6 +16,11 @@ import type {
   RegisterPayload,
   Role,
   RoleOption,
+  SourceFeed,
+  SourceFeedPayload,
+  SourcePreview,
+  SourceSyncResult,
+  SyncRun,
   UnitList,
   UploadResult,
   WeKnoraStatus,
@@ -131,6 +136,36 @@ export const api = {
     ),
 
   listDeliveries: () => request<Delivery[]>("/deliveries"),
+
+  revokeDelivery: (deliveryId: string, reason?: string) =>
+    request<Delivery>(
+      `/deliveries/${deliveryId}/revoke`,
+      jsonInit("POST", { reason: reason || null }),
+    ),
+
+  listSources: () => request<SourceFeed[]>("/sources"),
+
+  createSource: (payload: SourceFeedPayload) =>
+    request<SourceFeed>("/sources", jsonInit("POST", payload)),
+
+  updateSource: (
+    feedId: string,
+    payload: Partial<Pick<SourceFeedPayload, "name" | "location" | "interval_hours" | "enabled">>,
+  ) => request<SourceFeed>(`/sources/${feedId}`, jsonInit("PATCH", payload)),
+
+  deleteSource: (feedId: string) =>
+    request<void>(`/sources/${feedId}`, { method: "DELETE" }),
+
+  previewSource: (payload: SourceFeedPayload) =>
+    request<SourcePreview>("/sources/preview", jsonInit("POST", payload)),
+
+  syncSource: (feedId: string) =>
+    request<SourceSyncResult>(`/sources/${feedId}/sync`, { method: "POST" }),
+
+  listSourceRuns: (feedId: string, limit = 20) =>
+    request<SyncRun[]>(`/sources/${feedId}/runs?limit=${limit}`),
+
+  listSyncRuns: (limit = 30) => request<SyncRun[]>(`/sync-runs?limit=${limit}`),
 
   listUnits: (query = "", scope = "", industry = "", limit = 100) => {
     const params = new URLSearchParams({ limit: String(limit) });

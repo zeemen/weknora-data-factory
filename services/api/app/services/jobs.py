@@ -34,6 +34,8 @@ from app.models import Job, utcnow
 logger = logging.getLogger(__name__)
 
 KIND_PROCESS_BATCH = "process_batch"
+# 周期数据源同步。它的去重键不是批次（那时还没有批次），而是数据源本身。
+KIND_SYNC_SOURCE = "sync_source"
 
 STATUS_QUEUED = "queued"
 STATUS_RUNNING = "running"
@@ -63,16 +65,43 @@ class ClaimedJob:
     attempts: int = 1
 
 
+def batch_dedupe_key(batch_id: str) -> str:
+    return f"batch:{batch_id}"
+
+
+def _dedupe_conditions(
+    kind: str,
+    batch_id: str | None,
+    dedupe_key: str | None,
+) -> list[Any]:
+    """去重要看"这是同一个东西的第二个任务吗"。
+
+    处理任务按批次去重，同步任务按数据源去重 —— 同步任务发起时批次还没建出来，
+    只能靠数据源标识。旧任务没有 dedupe_key 列，所以批次场景同时按 batch_id 兜底。
+    """
+    conditions: list[Any] = [Job.kind == kind, Job.status.in_(ACTIVE_STATUSES)]
+    if dedupe_key:
+        conditions.append(Job.dedupe_key == dedupe_key)
+    elif batch_id:
+        conditions.append(
+            (Job.dedupe_key == batch_dedupe_key(batch_id)) | (Job.batch_id == batch_id)
+        )
+    else:
+        conditions.append(Job.batch_id.is_(None))
+    return conditions
+
+
 def find_active_job(
     session: Session,
     *,
     kind: str,
-    batch_id: str | None,
+    batch_id: str | None = None,
+    dedupe_key: str | None = None,
 ) -> Job | None:
-    """查这个批次是否已有排队或执行中的任务。"""
-    conditions = [Job.kind == kind, Job.status.in_(ACTIVE_STATUSES)]
-    conditions.append(Job.batch_id == batch_id if batch_id else Job.batch_id.is_(None))
-    return session.scalars(select(Job).where(*conditions)).first()
+    """查这个批次（或这个数据源）是否已有排队或执行中的任务。"""
+    return session.scalars(
+        select(Job).where(*_dedupe_conditions(kind, batch_id, dedupe_key))
+    ).first()
 
 
 def enqueue(
@@ -84,18 +113,16 @@ def enqueue(
     payload: dict[str, Any] | None = None,
     max_attempts: int = 3,
     priority: int = 0,
+    dedupe_key: str | None = None,
 ) -> Job:
-    """入队。同一批次已有排队或执行中的任务时直接复用，不重复排队。
+    """入队。同一个批次已有排队或执行中的任务时直接复用，不重复排队。
 
     这个判断是「重复点击开始处理」的防线：用户在界面上多点几次，
     不应该产生几个任务同时重写同一批知识单元。
     """
-    conditions = [
-        Job.kind == kind,
-        Job.status.in_(ACTIVE_STATUSES),
-    ]
-    conditions.append(Job.batch_id == batch_id if batch_id else Job.batch_id.is_(None))
-    existing = session.scalars(select(Job).where(*conditions)).first()
+    existing = session.scalars(
+        select(Job).where(*_dedupe_conditions(kind, batch_id, dedupe_key))
+    ).first()
     if existing:
         return existing
 
@@ -106,6 +133,7 @@ def enqueue(
         status=STATUS_QUEUED,
         max_attempts=max_attempts,
         priority=priority,
+        dedupe_key=dedupe_key or (batch_dedupe_key(batch_id) if batch_id else None),
         payload_json=payload or {},
     )
     session.add(job)
@@ -258,6 +286,21 @@ def execute(session_factory: sessionmaker[Session], settings: Settings, job: Cla
         from app.services.processing import process_batch
 
         process_batch(session_factory, job.batch_id, settings, job_id=job.id)
+        return
+    if job.kind == KIND_SYNC_SOURCE:
+        feed_id = (job.payload or {}).get("feed_id")
+        if not feed_id:
+            raise JobFatalError("同步任务缺少数据源标识")
+        # 延迟导入：sources 反过来依赖这里的入队函数。
+        from app.services.sources import run_sync
+
+        run_sync(
+            session_factory,
+            settings,
+            str(feed_id),
+            trigger=str((job.payload or {}).get("trigger") or "schedule"),
+            job_id=job.id,
+        )
         return
     raise JobFatalError(f"未知的任务类型：{job.kind}")
 

@@ -4,7 +4,17 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -111,6 +121,10 @@ class Batch(Base):
     total_issues: Mapped[int] = mapped_column(Integer, default=0)
     open_issues: Mapped[int] = mapped_column(Integer, default=0)
     created_by: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    # 从数据源同步来的批次要能追溯回去，否则人看到一批陌生资料不知道它们从哪冒出来的。
+    source_feed_id: Mapped[str | None] = mapped_column(
+        ForeignKey("source_feeds.id"), nullable=True, index=True
+    )
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(
@@ -203,7 +217,110 @@ class Delivery(Base):
     message: Mapped[str | None] = mapped_column(Text, nullable=True)
     external_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
     created_by: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    # 撤销不是删除记录：目标知识库里那份内容确实被删了才写 revoked_at，
+    # 失败时保持原样并写 revoke_message，界面才不会显示一个没生效的"已撤销"。
+    revoked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    revoked_by: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    revoke_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SourceFeed(Base):
+    """周期数据源：一个目录或一份远程清单，按固定周期检查变化。
+
+    为什么要存归属模板：从共享盘同步来的资料，如果不带上"哪个行业、哪个环节、
+    什么用途"，处理时匹配不到模板、交付时也分不了类 —— 同步来的东西等于白同步。
+    """
+
+    __tablename__ = "source_feeds"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    name: Mapped[str] = mapped_column(String(160))
+    # folder：服务端可访问的目录（共享盘、NAS 同步目录）；url：远程清单，每行一个文件地址。
+    kind: Mapped[str] = mapped_column(String(16), default="folder")
+    location: Mapped[str] = mapped_column(Text)
+
+    scope_type: Mapped[str] = mapped_column(String(24))
+    industry_code: Mapped[str] = mapped_column(String(48))
+    industry_name: Mapped[str] = mapped_column(String(80))
+    chain_code: Mapped[str] = mapped_column(String(48))
+    chain_name: Mapped[str] = mapped_column(String(120))
+    enterprise_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    enterprise_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    purpose: Mapped[str] = mapped_column(String(48))
+    template_name: Mapped[str] = mapped_column(String(120))
+    attributes: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+
+    # 0 表示只在手动点击时同步。
+    interval_hours: Mapped[int] = mapped_column(Integer, default=24)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    last_sync_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    # 到期时间存在库里而不是内存定时器里：进程重启后照样能补跑错过的周期。
+    next_sync_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
+    last_status: Mapped[str] = mapped_column(String(24), default="idle")
+    last_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_by: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+
+class SourceFile(Base):
+    """上次同步时见到过的文件。
+
+    只存指纹不存内容：判断"变没变"只需要 sha256，把原件再存一份纯属浪费磁盘 ——
+    原件已经在批次目录里留着了。
+    """
+
+    __tablename__ = "source_files"
+    __table_args__ = (UniqueConstraint("feed_id", "relative_path", name="uq_source_file"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    feed_id: Mapped[str] = mapped_column(ForeignKey("source_feeds.id"), index=True)
+    relative_path: Mapped[str] = mapped_column(String(700))
+    filename: Mapped[str] = mapped_column(String(255))
+    sha256: Mapped[str] = mapped_column(String(64))
+    size_bytes: Mapped[int] = mapped_column(Integer, default=0)
+    # active：这次还见得到；missing：源里已消失，但知识单元没删，等人决定是否下架。
+    state: Mapped[str] = mapped_column(String(16), default="active")
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    last_run_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+
+
+class SyncRun(Base):
+    """一次同步的结果。变化明细只留摘要，完整的按上限截断。"""
+
+    __tablename__ = "sync_runs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    feed_id: Mapped[str] = mapped_column(ForeignKey("source_feeds.id"), index=True)
+    trigger: Mapped[str] = mapped_column(String(16), default="manual")
+    status: Mapped[str] = mapped_column(String(24), default="running")
+    added: Mapped[int] = mapped_column(Integer, default=0)
+    modified: Mapped[int] = mapped_column(Integer, default=0)
+    removed: Mapped[int] = mapped_column(Integer, default=0)
+    unchanged: Mapped[int] = mapped_column(Integer, default=0)
+    skipped: Mapped[int] = mapped_column(Integer, default=0)
+    # 有变化才会建增量批次，没变化时是空的。
+    batch_id: Mapped[str | None] = mapped_column(
+        ForeignKey("batches.id"), nullable=True, index=True
+    )
+    message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    detail_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
 
 class Job(Base):
@@ -225,6 +342,9 @@ class Job(Base):
     batch_id: Mapped[str | None] = mapped_column(
         ForeignKey("batches.id"), nullable=True, index=True
     )
+    # 去重键：处理任务按批次去重，同步任务按数据源去重。只有它能把
+    # "同一个数据源的定时任务"和"用户手点的立即同步"收敛成一个。
+    dedupe_key: Mapped[str | None] = mapped_column(String(160), nullable=True, index=True)
     kind: Mapped[str] = mapped_column(String(48))
     status: Mapped[str] = mapped_column(String(24), default="queued", index=True)
     priority: Mapped[int] = mapped_column(Integer, default=0)

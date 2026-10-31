@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     weknora_api_key: str = ""
     weknora_default_kb_id: str = ""
     weknora_mock_mode: bool = True
+    # 撤销交付要删目标库里的内容。不同版本路径不一样，部署时对着自己的版本核一次。
+    weknora_delete_path: str = "/api/v1/knowledge-bases/{kb_id}/knowledge/{knowledge_id}"
 
     # OpenAI 兼容的大模型接口。不配置时处理管线自动退回确定性规则，功能仍完整可用。
     llm_enabled: bool = False
@@ -41,6 +43,12 @@ class Settings(BaseSettings):
     # worker 崩溃后，running 状态超过这个时长就认为租约失效，任务放回队列。
     job_lock_timeout_seconds: int = 600
     job_poll_seconds: float = 1.0
+
+    # 周期数据源。到期时间存在库里（source_feeds.next_sync_at），调度线程只负责
+    # 把到期的排进队列 —— 进程重启后错过的周期会被补上，不依赖内存定时器。
+    source_scheduler_enabled: bool = True
+    # 检查到期数据源的间隔。30 秒对"每天一次"的周期足够细，也不至于空转太频繁。
+    source_tick_seconds: float = 30.0
 
     # 图片与扫描件识别。PaddleOCR 装在可选依赖 [ocr] 里，没装时如实报告「未安装」，
     # 不会把图片伪造成「已处理」。开关只是允许关掉，实现能力仍取决于依赖是否安装。

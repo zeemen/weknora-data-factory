@@ -67,6 +67,8 @@ class BatchSummary(BaseModel):
     open_issues: int
     error_message: str | None
     created_by_name: str | None = None
+    source_feed_id: str | None = None
+    source_feed_name: str | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -139,6 +141,9 @@ class DeliveryResponse(BaseModel):
     message: str | None
     external_ids: list[str]
     created_by_name: str | None = None
+    revoked_at: datetime | None = None
+    revoked_by_name: str | None = None
+    revoke_message: str | None = None
     created_at: datetime
 
 
@@ -179,6 +184,113 @@ class RelationUpdate(BaseModel):
 class DeliveryCreate(BaseModel):
     kb_id: str | None = Field(default=None, max_length=128)
     kb_name: str | None = Field(default=None, max_length=160)
+
+
+class DeliveryRevoke(BaseModel):
+    """撤销说明。写清"为什么撤回"比只留一个时间戳有用得多。"""
+
+    reason: str | None = Field(default=None, max_length=500)
+
+
+class SourceFeedCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
+    # folder：服务端可访问的目录；url：远程清单，每行一个文件地址。
+    kind: Literal["folder", "url"] = "folder"
+    location: str = Field(min_length=1, max_length=2000)
+    scope_type: ScopeType
+    industry_code: str = Field(min_length=1, max_length=48)
+    chain_code: str = Field(min_length=1, max_length=48)
+    enterprise_id: str | None = Field(default=None, max_length=64)
+    purpose: PurposeType
+    attributes: dict[str, Any] = Field(default_factory=dict)
+    # 0 表示只在手动点击时同步；上限 30 天，再长就没有"周期"的意义了。
+    interval_hours: int = Field(default=24, ge=0, le=720)
+    enabled: bool = True
+
+    @field_validator("attributes")
+    @classmethod
+    def validate_attributes(cls, value: dict[str, Any]) -> dict[str, Any]:
+        if len(value) > 30:
+            raise ValueError("自定义属性不能超过 30 项")
+        for key, item in value.items():
+            if not isinstance(key, str) or len(key) > 64:
+                raise ValueError("属性键必须是 64 字符以内的字符串")
+            if item is not None and not isinstance(item, (str, int, float, bool)):
+                raise ValueError("属性值只能是字符串、数字或布尔值")
+            if isinstance(item, str) and len(item) > 1000:
+                raise ValueError("单个属性值不能超过 1000 字符")
+        return value
+
+
+class SourceFeedUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=160)
+    location: str | None = Field(default=None, min_length=1, max_length=2000)
+    attributes: dict[str, Any] | None = None
+    interval_hours: int | None = Field(default=None, ge=0, le=720)
+    enabled: bool | None = None
+
+
+class SourceFeedResponse(BaseModel):
+    id: str
+    name: str
+    kind: str
+    kind_label: str
+    location: str
+    scope_type: str
+    industry_code: str
+    industry_name: str
+    chain_code: str
+    chain_name: str
+    enterprise_id: str | None
+    enterprise_name: str | None
+    purpose: str
+    template_name: str
+    attributes: dict[str, Any]
+    interval_hours: int
+    enabled: bool
+    last_sync_at: datetime | None
+    next_sync_at: datetime | None
+    last_status: str
+    last_message: str | None
+    file_count: int = 0
+    missing_count: int = 0
+    batch_count: int = 0
+    created_at: datetime
+
+
+class SyncRunResponse(BaseModel):
+    id: str
+    feed_id: str
+    feed_name: str | None = None
+    trigger: str
+    status: str
+    added: int
+    modified: int
+    removed: int
+    unchanged: int
+    skipped: int
+    batch_id: str | None
+    message: str | None
+    detail: dict[str, Any] = Field(default_factory=dict)
+    started_at: datetime
+    finished_at: datetime | None
+
+
+class SourcePreview(BaseModel):
+    """建数据源之前的试扫结果：路径对不对、能读到多少份、哪些会被跳过。"""
+
+    ok: bool
+    message: str
+    total: int = 0
+    files: list[dict[str, Any]] = Field(default_factory=list)
+    skipped: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class SourceSyncResponse(BaseModel):
+    feed_id: str
+    job_id: str
+    status: str
+    message: str
 
 
 class UploadResult(BaseModel):

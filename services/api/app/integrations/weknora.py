@@ -97,3 +97,49 @@ class WeKnoraAdapter:
             message=f"已向 WeKnora 导入 {len(payload.documents)} 份知识内容。",
             external_ids=external_ids,
         )
+
+    async def revoke(self, *, knowledge_base_id: str, external_ids: list[str]) -> DeliveryOutcome:
+        """把已导入的内容从目标知识库撤回。
+
+        删除接口在不同 WeKnora 版本上路径不完全一样，所以路径做成配置项
+        （WEKNORA_DELETE_PATH），部署时对着自己的版本核一次，别猜。
+        """
+        if self.should_mock:
+            await asyncio.sleep(0.15)
+            return DeliveryOutcome(
+                mode="mock",
+                status="completed",
+                message=f"演示模式已撤回 {len(external_ids)} 份知识内容，未影响真实 WeKnora。",
+            )
+
+        if not external_ids:
+            return DeliveryOutcome(
+                mode="live",
+                status="failed",
+                message="这次交付没有记录外部知识 ID（可能是导入未返回 ID），无法定位要撤销的内容，请在 WeKnora 侧人工删除。",
+            )
+
+        headers = {"X-API-Key": self.settings.weknora_api_key}
+        failed: list[str] = []
+        async with httpx.AsyncClient(timeout=60) as client:
+            for knowledge_id in external_ids:
+                path = self.settings.weknora_delete_path.format(
+                    kb_id=knowledge_base_id, knowledge_id=knowledge_id
+                )
+                response = await client.delete(
+                    f"{self.settings.weknora_base_url.rstrip('/')}{path}", headers=headers
+                )
+                if response.status_code >= 400:
+                    failed.append(f"{knowledge_id}（HTTP {response.status_code}）")
+
+        if failed:
+            return DeliveryOutcome(
+                mode="live",
+                status="failed",
+                message="以下内容未能撤回，请在 WeKnora 侧人工删除：" + "、".join(failed),
+            )
+        return DeliveryOutcome(
+            mode="live",
+            status="completed",
+            message=f"已从 WeKnora 撤回 {len(external_ids)} 份知识内容。",
+        )

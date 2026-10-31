@@ -30,7 +30,11 @@ def job_response(job: Job) -> dict:
     }
 
 
-def batch_summary(batch: Batch, created_by_name: str | None = None) -> dict:
+def batch_summary(
+    batch: Batch,
+    created_by_name: str | None = None,
+    source_feed_name: str | None = None,
+) -> dict:
     return {
         "id": batch.id,
         "name": batch.name,
@@ -54,6 +58,8 @@ def batch_summary(batch: Batch, created_by_name: str | None = None) -> dict:
         "open_issues": batch.open_issues,
         "error_message": batch.error_message,
         "created_by_name": created_by_name,
+        "source_feed_id": batch.source_feed_id,
+        "source_feed_name": source_feed_name,
         "created_at": batch.created_at,
         "updated_at": batch.updated_at,
     }
@@ -130,6 +136,7 @@ def delivery_response(
     delivery: Delivery,
     batch_name: str | None = None,
     created_by_name: str | None = None,
+    revoked_by_name: str | None = None,
 ) -> dict:
     return {
         "id": delivery.id,
@@ -142,6 +149,9 @@ def delivery_response(
         "message": delivery.message,
         "external_ids": delivery.external_ids or [],
         "created_by_name": created_by_name,
+        "revoked_at": delivery.revoked_at,
+        "revoked_by_name": revoked_by_name,
+        "revoke_message": delivery.revoke_message,
         "created_at": delivery.created_at,
     }
 

@@ -84,6 +84,8 @@ export interface BatchSummary {
   open_issues: number;
   error_message: string | null;
   created_by_name: string | null;
+  source_feed_id: string | null;
+  source_feed_name: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -156,7 +158,83 @@ export interface Delivery {
   message: string | null;
   external_ids: string[];
   created_by_name: string | null;
+  revoked_at: string | null;
+  revoked_by_name: string | null;
+  revoke_message: string | null;
   created_at: string;
+}
+
+export type SourceKind = "folder" | "url";
+
+export interface SourceFeedPayload {
+  name: string;
+  kind: SourceKind;
+  location: string;
+  scope_type: ScopeType;
+  industry_code: string;
+  chain_code: string;
+  enterprise_id: string | null;
+  purpose: PurposeType;
+  attributes: BatchAttributes;
+  /** 0 表示只在手动点击时同步。 */
+  interval_hours: number;
+  enabled: boolean;
+}
+
+export interface SourceFeed extends Omit<SourceFeedPayload, "attributes"> {
+  id: string;
+  kind_label: string;
+  industry_name: string;
+  chain_name: string;
+  enterprise_name: string | null;
+  template_name: string;
+  attributes: BatchAttributes;
+  last_sync_at: string | null;
+  next_sync_at: string | null;
+  last_status: string;
+  last_message: string | null;
+  file_count: number;
+  missing_count: number;
+  batch_count: number;
+  created_at: string;
+}
+
+export interface SyncRun {
+  id: string;
+  feed_id: string;
+  feed_name: string | null;
+  trigger: "manual" | "schedule" | string;
+  status: string;
+  added: number;
+  modified: number;
+  removed: number;
+  unchanged: number;
+  skipped: number;
+  batch_id: string | null;
+  message: string | null;
+  detail: {
+    added?: { path: string; size?: number }[];
+    modified?: { path: string; size?: number }[];
+    removed?: { path: string }[];
+    skipped?: { path: string; reason: string }[];
+  };
+  started_at: string;
+  finished_at: string | null;
+}
+
+export interface SourcePreview {
+  ok: boolean;
+  message: string;
+  total: number;
+  files: { path: string; size: number }[];
+  skipped: { path: string; reason: string }[];
+}
+
+export interface SourceSyncResult {
+  feed_id: string;
+  job_id: string;
+  status: string;
+  message: string;
 }
 
 export interface BatchDetail extends BatchSummary {

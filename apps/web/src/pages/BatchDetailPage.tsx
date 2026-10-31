@@ -1,5 +1,6 @@
 import {
   ArrowLeft,
+  ArrowUUpLeft,
   ArrowsClockwise,
   Check,
   CheckCircle,
@@ -191,6 +192,7 @@ export function BatchDetailPage() {
   const canDeliverByRole = can("deliver");
   const [searchParams, setSearchParams] = useSearchParams();
   const [unitSearch, setUnitSearch] = useState("");
+  const [pendingRevoke, setPendingRevoke] = useState<string | null>(null);
 
   // 页签写进 URL：链接可分享，浏览器后退也能回到上一个页签。
   const requestedTab = searchParams.get("tab");
@@ -263,6 +265,17 @@ export function BatchDetailPage() {
       queryClient.invalidateQueries({ queryKey: ["batches"] });
       queryClient.invalidateQueries({ queryKey: ["deliveries"] });
       showToast(delivery.message || "知识内容已导入。", delivery.status === "completed" ? "success" : "error");
+    },
+    onError: (error) => showToast(getErrorMessage(error), "error"),
+  });
+
+  const revokeMutation = useMutation({
+    mutationFn: (deliveryId: string) => api.revokeDelivery(deliveryId),
+    onSuccess: (delivery) => {
+      queryClient.invalidateQueries({ queryKey: ["batch", batchId] });
+      queryClient.invalidateQueries({ queryKey: ["batches"] });
+      queryClient.invalidateQueries({ queryKey: ["deliveries"] });
+      showToast(delivery.revoke_message || "已撤销这次导入。", "success");
     },
     onError: (error) => showToast(getErrorMessage(error), "error"),
   });
@@ -776,21 +789,70 @@ export function BatchDetailPage() {
                   batch.deliveries.map((delivery) => (
                     <div key={delivery.id} className="border-b border-line py-4 last:border-b-0">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <Database size={16} className="text-accent" />
                           <p className="text-[12px] font-medium">{delivery.target_kb_name}</p>
                           <PlainBadge tone={delivery.mode === "mock" ? "warning" : "neutral"}>
                             {delivery.mode === "mock" ? "演示交付" : "WeKnora"}
                           </PlainBadge>
+                          {delivery.revoked_at ? (
+                            <PlainBadge tone="neutral">已撤销</PlainBadge>
+                          ) : (
+                            <PlainBadge
+                              tone={delivery.status === "completed" ? "success" : "danger"}
+                            >
+                              {delivery.status === "completed" ? "已完成" : "失败"}
+                            </PlainBadge>
+                          )}
                         </div>
-                        <PlainBadge tone={delivery.status === "completed" ? "success" : "danger"}>
-                          {delivery.status === "completed" ? "已完成" : "失败"}
-                        </PlainBadge>
+                        {canDeliverByRole &&
+                          delivery.status === "completed" &&
+                          !delivery.revoked_at &&
+                          (pendingRevoke === delivery.id ? (
+                            <span className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                className="button-quiet text-danger"
+                                disabled={revokeMutation.isPending}
+                                onClick={() => {
+                                  revokeMutation.mutate(delivery.id);
+                                  setPendingRevoke(null);
+                                }}
+                              >
+                                <Check size={13} />
+                                确认撤回
+                              </button>
+                              <button
+                                type="button"
+                                className="button-quiet"
+                                onClick={() => setPendingRevoke(null)}
+                              >
+                                取消
+                              </button>
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              className="button-quiet"
+                              onClick={() => setPendingRevoke(delivery.id)}
+                            >
+                              <ArrowUUpLeft size={13} />
+                              撤销这次导入
+                            </button>
+                          ))}
                       </div>
                       <p className="mt-1.5 text-[11px] leading-5 text-muted">{delivery.message}</p>
                       <p className="mt-1 text-[10px] text-faint">
                         {formatDate(delivery.created_at, true)} · 目标库 {delivery.target_kb_id}
+                        {delivery.created_by_name ? ` · ${delivery.created_by_name} 导入` : ""}
                       </p>
+                      {delivery.revoked_at && (
+                        <p className="mt-1 text-[10px] text-faint">
+                          {formatDate(delivery.revoked_at, true)} 由{" "}
+                          {delivery.revoked_by_name || "成员"} 撤回
+                          {delivery.revoke_message ? ` · ${delivery.revoke_message}` : ""}
+                        </p>
+                      )}
                     </div>
                   ))
                 ) : (
@@ -812,6 +874,17 @@ export function BatchDetailPage() {
             <p className="mt-1 text-[11px] leading-5 text-muted">{batch.chain_name}</p>
             {batch.enterprise_name && (
               <p className="mt-1 text-[11px] text-muted">{batch.enterprise_name}</p>
+            )}
+            {batch.source_feed_name && (
+              <p className="mt-2 border-t border-line pt-2 text-[11px] text-muted">
+                来自数据源{" "}
+                <Link to="/sources" className="text-accent hover:underline">
+                  {batch.source_feed_name}
+                </Link>
+                <span className="mt-0.5 block text-[10px] text-faint">
+                  这一批只包含同步时新增或改动过的资料
+                </span>
+              </p>
             )}
             <div className="mt-4 flex flex-wrap gap-1.5 border-t border-line pt-3.5">
               {attributes.length ? (

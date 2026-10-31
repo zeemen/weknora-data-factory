@@ -5,13 +5,14 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import auth, batches, integrations, members, meta
+from app.api import auth, batches, integrations, members, meta, sources
 from app.config import Settings, get_settings
 from app.db import Base, build_engine, build_session_factory
 from app.migrations import upgrade_schema
 from app.schemas import HealthResponse
 from app.services.accounts import bootstrap
 from app.services.jobs import start_workers, stop_workers
+from app.services.sources import start_scheduler, stop_scheduler
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -29,9 +30,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # 进程被杀之后，任务靠租约超时回收到队列，不会永久卡住。
         workers = start_workers(application.state.session_factory, application.state.settings)
         application.state.job_workers = workers
+        # 周期数据源靠这个线程把到期的排进队列；到期时间在库里，重启后能补跑。
+        scheduler = start_scheduler(
+            application.state.session_factory, application.state.settings
+        )
+        application.state.source_scheduler = scheduler
         try:
             yield
         finally:
+            stop_scheduler(scheduler)
             stop_workers(workers)
 
     app = FastAPI(
@@ -57,6 +64,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(meta.router, prefix=app_settings.api_prefix)
     app.include_router(batches.router, prefix=app_settings.api_prefix)
     app.include_router(integrations.router, prefix=app_settings.api_prefix)
+    app.include_router(sources.router, prefix=app_settings.api_prefix)
 
     @app.get("/health", response_model=HealthResponse, tags=["system"])
     def health() -> dict:
