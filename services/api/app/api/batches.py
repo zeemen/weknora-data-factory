@@ -1,0 +1,634 @@
+from __future__ import annotations
+
+import hashlib
+import uuid
+from datetime import UTC, datetime
+from pathlib import Path
+
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    HTTPException,
+    Query,
+    Request,
+    UploadFile,
+)
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.catalog import (
+    find_chain,
+    find_enterprise,
+    find_industry,
+    find_purpose,
+)
+from app.db import get_db
+from app.integrations.weknora import DeliveryDocument, DeliveryPayload, WeKnoraAdapter
+from app.models import (
+    Batch,
+    Delivery,
+    KnowledgeRelation,
+    KnowledgeUnit,
+    QualityIssue,
+    SourceAsset,
+    User,
+    utcnow,
+)
+from app.permissions import PERM_BATCH_WRITE, PERM_DELIVER, PERM_REVIEW
+from app.schemas import (
+    BatchAttributesUpdate,
+    BatchCreate,
+    BatchDetail,
+    BatchSummary,
+    DeliveryCreate,
+    DeliveryResponse,
+    IssueResponse,
+    IssueUpdate,
+    ProcessResponse,
+    RelationResponse,
+    RelationUpdate,
+    UnitListResponse,
+    UploadResult,
+)
+from app.services.extraction import SUPPORTED_TEXT_EXTENSIONS, UNSUPPORTED_PROCESSABLE_EXTENSIONS
+from app.services.processing import process_batch
+
+from .deps import Principal, get_principal, require_permission
+from .presenters import (
+    asset_response,
+    batch_summary,
+    delivery_response,
+    issue_response,
+    relation_response,
+    unit_response,
+)
+
+router = APIRouter(tags=["batches"])
+
+ALLOWED_EXTENSIONS = SUPPORTED_TEXT_EXTENSIONS | UNSUPPORTED_PROCESSABLE_EXTENSIONS
+MAX_FILES_PER_REQUEST = 20
+
+
+def _get_batch_or_404(session: Session, batch_id: str, workspace_id: str) -> Batch:
+    """跨工作区的批次一律按“不存在”处理，不泄露其他租户的数据是否存在。"""
+    batch = session.get(Batch, batch_id)
+    if not batch or batch.workspace_id != workspace_id:
+        raise HTTPException(status_code=404, detail="处理批次不存在")
+    return batch
+
+
+def _sort_units(units: list[KnowledgeUnit], assets: list[SourceAsset]) -> list[KnowledgeUnit]:
+    """按「来源文件上传顺序 → 文件内片段顺序」排列，保证每次打开看到同样的阅读顺序。"""
+    asset_rank = {asset.id: index for index, asset in enumerate(assets)}
+    return sorted(units, key=lambda unit: (asset_rank.get(unit.asset_id, 0), unit.position))
+
+
+def _get_batch_detail(session: Session, batch: Batch) -> dict:
+    assets = list(
+        session.scalars(
+            select(SourceAsset)
+            .where(SourceAsset.batch_id == batch.id)
+            .order_by(SourceAsset.created_at)
+        )
+    )
+    units = _sort_units(
+        list(session.scalars(select(KnowledgeUnit).where(KnowledgeUnit.batch_id == batch.id))),
+        assets,
+    )
+    issues = list(
+        session.scalars(
+            select(QualityIssue)
+            .where(QualityIssue.batch_id == batch.id)
+            .order_by(QualityIssue.created_at)
+        )
+    )
+    relations = list(
+        session.scalars(
+            select(KnowledgeRelation)
+            .where(KnowledgeRelation.batch_id == batch.id)
+            .order_by(KnowledgeRelation.created_at)
+        )
+    )
+    deliveries = list(
+        session.scalars(
+            select(Delivery)
+            .where(Delivery.batch_id == batch.id)
+            .order_by(Delivery.created_at.desc())
+        )
+    )
+
+    asset_names = {asset.id: asset.filename for asset in assets}
+    unit_titles = {unit.id: unit.title for unit in units}
+    severity_order = {"error": 0, "warning": 1, "info": 2}
+    issues.sort(key=lambda item: (item.status != "open", severity_order.get(item.severity, 3)))
+
+    # 审计痕迹要显示“谁做的”，这里一次性把涉及的用户名取出来，避免逐条查询。
+    actor_ids = {batch.created_by, *(issue.resolved_by for issue in issues)}
+    actor_ids |= {delivery.created_by for delivery in deliveries}
+    actor_ids.discard(None)
+    actor_names: dict[str, str] = {}
+    if actor_ids:
+        actor_names = dict(
+            session.execute(select(User.id, User.name).where(User.id.in_(actor_ids))).all()
+        )
+
+    return {
+        **batch_summary(batch, actor_names.get(batch.created_by or "")),
+        "assets": [asset_response(asset) for asset in assets],
+        "units": [unit_response(unit, asset_names.get(unit.asset_id)) for unit in units],
+        "issues": [
+            issue_response(issue, actor_names.get(issue.resolved_by or "")) for issue in issues
+        ],
+        "relations": [
+            relation_response(
+                relation,
+                unit_titles.get(relation.source_unit_id),
+                unit_titles.get(relation.target_unit_id),
+            )
+            for relation in relations
+        ],
+        "deliveries": [
+            delivery_response(
+                delivery, batch.name, actor_names.get(delivery.created_by or "")
+            )
+            for delivery in deliveries
+        ],
+    }
+
+
+@router.get("/batches", response_model=list[BatchSummary])
+def list_batches(
+    status: str | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=100),
+    session: Session = Depends(get_db),
+    principal: Principal = Depends(get_principal),
+) -> list[dict]:
+    statement = (
+        select(Batch)
+        .where(Batch.workspace_id == principal.workspace_id)
+        .order_by(Batch.created_at.desc())
+        .limit(limit)
+    )
+    if status:
+        statement = statement.where(Batch.status == status)
+    return [batch_summary(batch) for batch in session.scalars(statement)]
+
+
+@router.post("/batches", response_model=BatchSummary, status_code=201)
+def create_batch(
+    payload: BatchCreate,
+    session: Session = Depends(get_db),
+    principal: Principal = Depends(require_permission(PERM_BATCH_WRITE)),
+) -> dict:
+    industry = find_industry(payload.industry_code)
+    if not industry:
+        raise HTTPException(status_code=400, detail="所属行业无效")
+
+    chain = find_chain(payload.industry_code, payload.chain_code)
+    if not chain:
+        raise HTTPException(status_code=400, detail="产业环节与所属行业不匹配")
+
+    purpose = find_purpose(payload.purpose)
+    if not purpose:
+        raise HTTPException(status_code=400, detail="资料用途无效")
+
+    enterprise = find_enterprise(payload.enterprise_id)
+    if payload.scope_type == "enterprise" and not enterprise:
+        raise HTTPException(status_code=400, detail="企业知识必须关联企业主体")
+    if enterprise and enterprise["industry"] != payload.industry_code and payload.industry_code != "other":
+        raise HTTPException(status_code=400, detail="企业主体与所属行业不匹配")
+
+    attributes = {
+        key: value for key, value in payload.attributes.items() if value is not None and value != ""
+    }
+    now = datetime.now(UTC)
+    name = payload.name or f"{industry['name']} · {purpose['name']} · {now:%m月%d日}"
+    batch = Batch(
+        name=name,
+        workspace_id=principal.workspace_id,
+        created_by=principal.user.id,
+        scope_type=payload.scope_type,
+        industry_code=industry["code"],
+        industry_name=industry["name"],
+        chain_code=chain["code"],
+        chain_name=chain["name"],
+        enterprise_id=enterprise["id"] if enterprise else None,
+        enterprise_name=enterprise["name"] if enterprise else None,
+        purpose=purpose["code"],
+        template_name=purpose["template_name"],
+        attributes=attributes,
+        status="draft",
+    )
+    session.add(batch)
+    session.commit()
+    session.refresh(batch)
+    return batch_summary(batch)
+
+
+@router.get("/batches/{batch_id}", response_model=BatchDetail)
+def get_batch(
+    batch_id: str,
+    session: Session = Depends(get_db),
+    principal: Principal = Depends(get_principal),
+) -> dict:
+    return _get_batch_detail(
+        session, _get_batch_or_404(session, batch_id, principal.workspace_id)
+    )
+
+
+@router.patch("/batches/{batch_id}/attributes", response_model=BatchSummary)
+def update_batch_attributes(
+    batch_id: str,
+    payload: BatchAttributesUpdate,
+    session: Session = Depends(get_db),
+    principal: Principal = Depends(require_permission(PERM_BATCH_WRITE)),
+) -> dict:
+    batch = _get_batch_or_404(session, batch_id, principal.workspace_id)
+    attributes = dict(batch.attributes or {})
+    attributes.update(
+        {key: value for key, value in payload.attributes.items() if value is not None and value != ""}
+    )
+    batch.attributes = attributes
+    batch.updated_at = utcnow()
+    session.commit()
+    session.refresh(batch)
+    return batch_summary(batch)
+
+
+@router.post("/batches/{batch_id}/assets", response_model=UploadResult)
+async def upload_assets(
+    batch_id: str,
+    request: Request,
+    files: list[UploadFile] = File(...),
+    session: Session = Depends(get_db),
+    principal: Principal = Depends(require_permission(PERM_BATCH_WRITE)),
+) -> dict:
+    batch = _get_batch_or_404(session, batch_id, principal.workspace_id)
+    if batch.status in {"processing", "delivering"}:
+        raise HTTPException(status_code=409, detail="批次正在处理或交付中，暂时不能添加资料")
+    if not files:
+        raise HTTPException(status_code=400, detail="请选择至少一份资料")
+    if len(files) > MAX_FILES_PER_REQUEST:
+        raise HTTPException(status_code=400, detail=f"单次最多上传 {MAX_FILES_PER_REQUEST} 份资料")
+
+    settings = request.app.state.settings
+    max_bytes = settings.max_upload_mb * 1024 * 1024
+    accepted: list[SourceAsset] = []
+    duplicates: list[str] = []
+    saved_paths: list[Path] = []
+    batch_dir = settings.upload_dir / batch.id
+    batch_dir.mkdir(parents=True, exist_ok=True)
+
+    try:
+        for upload in files:
+            filename = Path(upload.filename or "未命名文件").name
+            suffix = Path(filename).suffix.lower()
+            if suffix not in ALLOWED_EXTENSIONS:
+                raise HTTPException(status_code=400, detail=f"不支持的文件格式：{suffix or filename}")
+            stored_name = f"{uuid.uuid4().hex}{suffix}"
+            target = batch_dir / stored_name
+            digest = hashlib.sha256()
+            size = 0
+            with target.open("wb") as handle:
+                while chunk := await upload.read(1024 * 1024):
+                    size += len(chunk)
+                    if size > max_bytes:
+                        raise HTTPException(
+                            status_code=400,
+                            detail=f"{filename} 超过单文件 {settings.max_upload_mb}MB 限制",
+                        )
+                    digest.update(chunk)
+                    handle.write(chunk)
+            saved_paths.append(target)
+            if size == 0:
+                raise HTTPException(status_code=400, detail=f"{filename} 是空文件")
+            content_hash = digest.hexdigest()
+            existing = session.scalar(
+                select(SourceAsset).where(
+                    SourceAsset.batch_id == batch.id, SourceAsset.sha256 == content_hash
+                )
+            )
+            if existing:
+                duplicates.append(filename)
+                target.unlink(missing_ok=True)
+                saved_paths.remove(target)
+                continue
+            asset = SourceAsset(
+                batch_id=batch.id,
+                filename=filename,
+                stored_path=str(target),
+                mime_type=upload.content_type,
+                size_bytes=size,
+                sha256=content_hash,
+                status="uploaded",
+            )
+            session.add(asset)
+            session.flush()
+            accepted.append(asset)
+        session.flush()
+        batch.total_assets = (
+            session.scalar(
+                select(func.count()).select_from(SourceAsset).where(SourceAsset.batch_id == batch.id)
+            )
+            or 0
+        )
+        if accepted:
+            batch.status = "draft"
+            batch.error_message = None
+        batch.updated_at = utcnow()
+        session.commit()
+        for asset in accepted:
+            session.refresh(asset)
+    except HTTPException:
+        session.rollback()
+        for path in saved_paths:
+            path.unlink(missing_ok=True)
+        raise
+    except Exception:
+        session.rollback()
+        for path in saved_paths:
+            path.unlink(missing_ok=True)
+        raise
+
+    return {
+        "accepted": [asset_response(asset) for asset in accepted],
+        "duplicates": duplicates,
+    }
+
+
+@router.post("/batches/{batch_id}/process", response_model=ProcessResponse, status_code=202)
+def start_processing(
+    batch_id: str,
+    background_tasks: BackgroundTasks,
+    request: Request,
+    session: Session = Depends(get_db),
+    principal: Principal = Depends(require_permission(PERM_BATCH_WRITE)),
+) -> dict:
+    batch = _get_batch_or_404(session, batch_id, principal.workspace_id)
+    asset_count = session.scalar(
+        select(func.count()).select_from(SourceAsset).where(SourceAsset.batch_id == batch.id)
+    )
+    if not asset_count:
+        raise HTTPException(status_code=400, detail="请先添加资料")
+    if batch.status in {"processing", "delivering"}:
+        raise HTTPException(status_code=409, detail="批次正在处理中，请稍后查看进度")
+
+    batch.status = "processing"
+    batch.error_message = None
+    batch.updated_at = utcnow()
+    session.commit()
+    background_tasks.add_task(
+        process_batch,
+        request.app.state.session_factory,
+        batch.id,
+        request.app.state.settings,
+    )
+    return {
+        "batch_id": batch.id,
+        "status": "processing",
+        "message": "AI 处理任务已开始",
+    }
+
+
+@router.patch("/issues/{issue_id}", response_model=IssueResponse)
+def update_issue(
+    issue_id: str,
+    payload: IssueUpdate,
+    session: Session = Depends(get_db),
+    principal: Principal = Depends(require_permission(PERM_REVIEW)),
+) -> dict:
+    issue = session.get(QualityIssue, issue_id)
+    if not issue:
+        raise HTTPException(status_code=404, detail="质量问题不存在")
+    batch = _get_batch_or_404(session, issue.batch_id, principal.workspace_id)
+    issue.status = payload.status
+    if payload.status == "open":
+        issue.resolved_by = None
+        issue.resolved_at = None
+    else:
+        issue.resolved_by = principal.user.id
+        issue.resolved_at = utcnow()
+    session.flush()
+    batch.open_issues = (
+        session.scalar(
+            select(func.count())
+            .select_from(QualityIssue)
+            .where(QualityIssue.batch_id == batch.id, QualityIssue.status == "open")
+        )
+        or 0
+    )
+    if batch.status in {"pending_review", "ready"}:
+        batch.status = "pending_review" if batch.open_issues else "ready"
+    batch.updated_at = utcnow()
+    session.commit()
+    session.refresh(issue)
+    return issue_response(issue, principal.user.name if issue.resolved_by else None)
+
+
+@router.patch("/relations/{relation_id}", response_model=RelationResponse)
+def update_relation(
+    relation_id: str,
+    payload: RelationUpdate,
+    session: Session = Depends(get_db),
+    principal: Principal = Depends(require_permission(PERM_REVIEW)),
+) -> dict:
+    relation = session.get(KnowledgeRelation, relation_id)
+    if not relation:
+        raise HTTPException(status_code=404, detail="知识关系不存在")
+    _get_batch_or_404(session, relation.batch_id, principal.workspace_id)
+    relation.status = payload.status
+    session.commit()
+    unit_titles = {
+        unit.id: unit.title
+        for unit in session.scalars(
+            select(KnowledgeUnit).where(
+                KnowledgeUnit.id.in_([relation.source_unit_id, relation.target_unit_id])
+            )
+        )
+    }
+    return relation_response(
+        relation,
+        unit_titles.get(relation.source_unit_id),
+        unit_titles.get(relation.target_unit_id),
+    )
+
+
+def _delivery_content(batch: Batch, units: list[KnowledgeUnit]) -> str:
+    lines = [
+        f"# {batch.name}",
+        "",
+        f"知识归属：{batch.scope_type}",
+        f"行业：{batch.industry_name} / {batch.chain_name}",
+        f"处理模板：{batch.template_name}",
+        "",
+    ]
+    for unit in units:
+        lines.extend(
+            [
+                f"## {unit.title}",
+                "",
+                unit.content,
+                "",
+                f"> 来源：{unit.source_locator}",
+                "",
+            ]
+        )
+    return "\n".join(lines)
+
+
+@router.post("/batches/{batch_id}/deliveries", response_model=DeliveryResponse, status_code=201)
+async def create_delivery(
+    batch_id: str,
+    payload: DeliveryCreate,
+    request: Request,
+    session: Session = Depends(get_db),
+    principal: Principal = Depends(require_permission(PERM_DELIVER)),
+) -> dict:
+    batch = _get_batch_or_404(session, batch_id, principal.workspace_id)
+    if batch.status in {"processing", "delivering"}:
+        raise HTTPException(status_code=409, detail="批次仍在处理，暂时不能导入")
+    if batch.open_issues:
+        raise HTTPException(status_code=409, detail="请先处理待确认问题，再导入知识库")
+
+    units = list(
+        session.scalars(
+            select(KnowledgeUnit)
+            .where(KnowledgeUnit.batch_id == batch.id)
+            .order_by(KnowledgeUnit.position)
+        )
+    )
+    if not units:
+        raise HTTPException(status_code=409, detail="当前批次没有可交付的知识内容")
+
+    settings = request.app.state.settings
+    adapter = WeKnoraAdapter(settings)
+    kb_id = payload.kb_id or settings.weknora_default_kb_id
+    if not kb_id:
+        raise HTTPException(status_code=400, detail="请选择或配置目标 WeKnora 知识库")
+    kb_name = payload.kb_name or "WeKnora 知识库"
+
+    assets = {
+        asset.id: asset
+        for asset in session.scalars(
+            select(SourceAsset).where(SourceAsset.batch_id == batch.id)
+        )
+    }
+    documents: list[DeliveryDocument] = []
+    for asset_id, asset in assets.items():
+        asset_units = [unit for unit in units if unit.asset_id == asset_id]
+        if not asset_units:
+            continue
+        documents.append(
+            DeliveryDocument(
+                title=f"{batch.name} · {asset.filename}",
+                content=_delivery_content(batch, asset_units),
+                metadata={
+                    "scope_type": batch.scope_type,
+                    "industry_code": batch.industry_code,
+                    "chain_code": batch.chain_code,
+                    "enterprise_id": batch.enterprise_id,
+                    "purpose": batch.purpose,
+                    **batch.attributes,
+                },
+            )
+        )
+    if not documents:
+        raise HTTPException(status_code=409, detail="当前批次没有可交付的资料")
+
+    delivery = Delivery(
+        batch_id=batch.id,
+        target_kb_id=kb_id,
+        target_kb_name=kb_name,
+        mode="mock" if adapter.should_mock else "live",
+        status="processing",
+        created_by=principal.user.id,
+    )
+    batch.status = "delivering"
+    batch.updated_at = utcnow()
+    session.add(delivery)
+    session.commit()
+    session.refresh(delivery)
+
+    try:
+        outcome = await adapter.deliver(
+            DeliveryPayload(knowledge_base_id=kb_id, documents=documents)
+        )
+        delivery.mode = outcome.mode
+        delivery.status = outcome.status
+        delivery.message = outcome.message
+        delivery.external_ids = outcome.external_ids
+        batch.status = "delivered" if outcome.status == "completed" else "ready"
+    except Exception as exc:  # noqa: BLE001
+        delivery.status = "failed"
+        delivery.message = f"导入异常：{exc}"
+        batch.status = "ready"
+    batch.updated_at = utcnow()
+    session.commit()
+    session.refresh(delivery)
+    return delivery_response(delivery, batch.name, principal.user.name)
+
+
+@router.get("/deliveries", response_model=list[DeliveryResponse])
+def list_deliveries(
+    limit: int = Query(default=50, ge=1, le=100),
+    session: Session = Depends(get_db),
+    principal: Principal = Depends(get_principal),
+) -> list[dict]:
+    rows = session.execute(
+        select(Delivery, Batch.name, User.name)
+        .join(Batch, Delivery.batch_id == Batch.id)
+        .outerjoin(User, User.id == Delivery.created_by)
+        .where(Batch.workspace_id == principal.workspace_id)
+        .order_by(Delivery.created_at.desc())
+        .limit(limit)
+    ).all()
+    return [
+        delivery_response(delivery, batch_name, creator_name)
+        for delivery, batch_name, creator_name in rows
+    ]
+
+
+@router.get("/units", response_model=UnitListResponse)
+def list_units(
+    q: str | None = Query(default=None, max_length=100),
+    scope_type: str | None = None,
+    industry_code: str | None = None,
+    limit: int = Query(default=100, ge=1, le=200),
+    session: Session = Depends(get_db),
+    principal: Principal = Depends(get_principal),
+) -> dict:
+    filters = [Batch.workspace_id == principal.workspace_id]
+    if q:
+        filters.append(
+            KnowledgeUnit.title.contains(q) | KnowledgeUnit.content.contains(q)
+        )
+    if scope_type:
+        filters.append(Batch.scope_type == scope_type)
+    if industry_code:
+        filters.append(Batch.industry_code == industry_code)
+
+    base = (
+        select(KnowledgeUnit, SourceAsset.filename)
+        .join(SourceAsset, KnowledgeUnit.asset_id == SourceAsset.id)
+        .join(Batch, KnowledgeUnit.batch_id == Batch.id)
+        .where(*filters)
+        # 新批次在前，批次内部按「文件上传顺序 → 文件内片段顺序」，读起来才是原文顺序。
+        .order_by(
+            Batch.created_at.desc(),
+            SourceAsset.created_at,
+            KnowledgeUnit.position,
+        )
+    )
+    rows = session.execute(base.limit(limit)).all()
+    total = session.scalar(
+        select(func.count())
+        .select_from(KnowledgeUnit)
+        .join(Batch, KnowledgeUnit.batch_id == Batch.id)
+        .where(*filters)
+    ) or 0
+    return {
+        "items": [unit_response(unit, filename) for unit, filename in rows],
+        "total": total,
+    }

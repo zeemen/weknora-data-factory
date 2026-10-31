@@ -1,0 +1,259 @@
+# 知识加工台
+
+基于腾讯 WeKnora 的 AI 知识数据加工台。产品不重复建设知识库、索引和检索能力，而是帮助普通用户把原始资料加工成结构清晰、分类准确、来源可追溯，并能导入 WeKnora 供 AI Agent 使用的知识数据。
+
+产品需求见 [AI知识数据加工台_PRD_V2.0.md](./AI知识数据加工台_PRD_V2.0.md)。
+
+## 当前里程碑
+
+当前代码完成第一个可运行的纵向切片：
+
+- 账号注册、登录与工作区（租户）隔离：一个工作区内的资料、知识单元、问题、关系和交付记录彼此不可见。
+- 成员邀请与角色权限：管理员 / 编辑 / 审核 / 只读四种角色，邀请走一次性链接；批次创建人、问题确认人、交付发起人都留痕。
+- 选择行业知识、产业知识或企业知识。
+- 设置行业、产业环节、企业主体、用途和适用范围。
+- 上传 PDF、DOCX、XLSX、PPTX、Markdown、TXT、CSV、JSON，以及图片和音视频文件。
+- 对可解析文档提取知识单元，保留来源位置和处理置信度。
+- 可选接入大模型：判断片段类型、改写标题、生成摘要与主题实体，并在片段之间发现带原文证据的关系；未配置模型时自动退回规则抽取，功能不受影响。
+- 检查缺失分类、短片段、解析失败等质量问题；模型也会提交自己发现的问题，一律进入待确认队列。
+- 文旅资料基于共同朝代、文化主题生成带原文证据的关系建议。
+- 在批次详情中确认问题、采用或驳回知识关系。
+- 通过 WeKnora 适配层完成交付；本地默认启用可追踪的演示模式。
+- 浏览数据任务、数据资产、数据源和交付记录。
+
+当前仍是开发版，尚未包含周期调度、OCR/ASR 处理和大规模任务队列。详见 [当前限制](#当前限制)。
+
+界面截图见 [`docs/screenshots/`](./docs/screenshots/)。
+
+## 技术结构
+
+```text
+apps/web                 React 19 + TypeScript + Vite + Tailwind CSS
+services/api             FastAPI + SQLAlchemy + SQLite/PostgreSQL
+  app/api                HTTP API
+  app/services           解析、分类、知识单元、大模型增强和质量处理
+  app/integrations       WeKnora 适配层、OpenAI 兼容的大模型客户端
+data/                    本地原始资料和 SQLite 数据库
+```
+
+前端不直接访问 WeKnora，也不持有 WeKnora 凭证。后端通过适配层调用其官方 API。
+
+### 职责边界
+
+| 组件 | 负责 |
+| --- | --- |
+| 知识加工台 | 原始资料、处理任务、业务分类、知识单元、知识关系、质量问题和交付映射 |
+| WeKnora | 知识库、文档解析与索引、Chunk、向量、检索、问答和 Agent |
+| 自研数据库 | 不保存 Chunk 和向量，只保存加工过程及 WeKnora 外部 ID 映射 |
+
+## 本地启动
+
+环境要求：
+
+- Node.js 22+
+- pnpm 10+
+- Python 3.12+
+
+```bash
+cp .env.example .env
+make install
+```
+
+终端一：
+
+```bash
+make dev-api
+```
+
+终端二：
+
+```bash
+make dev-web
+```
+
+访问：
+
+- Web：<http://localhost:5173>
+- API 文档：<http://localhost:8000/docs>
+- 健康检查：<http://localhost:8000/health>
+
+首页点击“使用示例资料”可以立即跑通上传、处理、确认和演示交付。
+
+### 成员与角色
+
+工作区里怎么分工，是这一版新增的能力。角色按“知识生产”的环节切开，而不是按功能开关：
+
+| 角色 | 能做什么 | 不能做什么 |
+| --- | --- | --- |
+| 管理员 | 全部操作，并管理成员与工作区设置 | — |
+| 编辑 | 创建批次、上传资料、发起处理、确认质量问题 | 不能导入知识库 |
+| 审核 | 确认质量问题、采用知识关系、导入知识库 | 不能创建批次或上传资料 |
+| 只读 | 查看批次、知识内容、成员名单 | 不能改动任何数据 |
+
+这样“谁加工、谁放行”在接口层就是分开的：编辑把资料做成知识，审核才按交付关口。
+权限在后端按权限点校验（`batch:write` / `review` / `deliver` / `member:manage`），
+前端只是把点不动的按钮换成说明，避免用户点完再看到 403。
+
+邀请成员不需要邮件服务：管理员生成一条 7 天内有效的一次性链接，自行转发。
+对方打开 `/invite/<token>` 设置密码即加入。链接可随时撤销，令牌只存 SHA-256 摘要。
+
+### 首次登录
+
+首次启动会自动创建一个示范工作区和管理员账号：
+
+| 账号 | 密码 | 说明 |
+| --- | --- | --- |
+| `admin@zhishi.local` | `zhishi-2026` | 示范工作区管理员，可用 `BOOTSTRAP_*` 覆盖 |
+| 演示账号（登录页按钮） | — | 独立的“演示工作区”，预置两个已处理完成的示例批次 |
+
+演示账号与管理员不在同一个工作区，演示数据不会被真实资料污染。
+**上线前必须通过环境变量改掉默认管理员口令，并把演示登录关掉：**
+
+```dotenv
+BOOTSTRAP_EMAIL=you@your-domain.com
+BOOTSTRAP_PASSWORD=一个足够长的口令
+DEMO_LOGIN_ENABLED=false
+COOKIE_SECURE=true
+```
+
+登录态保存在 HttpOnly Cookie（`kh_session`）里，前端脚本读不到令牌；API 客户端也可以改用
+`Authorization: Bearer <token>` 访问，但令牌只能从登录响应的 Cookie 中获得。
+
+### 改过数据表之后
+
+新建的表由 SQLAlchemy 在启动时创建；后加的**列**由 `app/migrations.py` 在启动时补齐并给旧数据回填工作区，所以升级后不需要删库。
+
+如果改动涉及列类型、约束或索引策略，仍需删掉本地库重新生成：
+
+```bash
+rm -rf data/app.db data/uploads
+```
+
+## 测试与构建
+
+```bash
+make test
+make build
+```
+
+单独执行：
+
+```bash
+.venv/bin/python -m pytest services/api/tests --basetemp=.pytest-tmp
+pnpm --dir apps/web type-check
+pnpm --dir apps/web build
+.venv/bin/ruff check services/api
+```
+
+## 配置
+
+复制 `.env.example` 为 `.env`。关键配置：
+
+| 变量 | 说明 |
+| --- | --- |
+| `DATABASE_URL` | 默认 SQLite；生产可切换 PostgreSQL |
+| `DATA_DIR` | 原始资料、处理数据和上传文件目录 |
+| `MAX_UPLOAD_MB` | 单个文件大小限制 |
+| `WEKNORA_BASE_URL` | WeKnora 服务地址 |
+| `WEKNORA_API_KEY` | WeKnora API Key |
+| `WEKNORA_DEFAULT_KB_ID` | 默认目标知识库 ID |
+| `WEKNORA_MOCK_MODE` | `true` 时不写入真实 WeKnora |
+| `LLM_ENABLED` | 是否启用大模型增强，默认 `false` |
+| `LLM_BASE_URL` | OpenAI 兼容接口地址，例如 `https://api.deepseek.com/v1` |
+| `LLM_API_KEY` | 模型接口密钥；内网模型可以留空 |
+| `LLM_MODEL` | 模型名称，例如 `deepseek-chat` |
+| `LLM_UNITS_PER_CALL` | 单次请求带几个知识片段，默认 6 |
+| `LLM_MAX_UNITS` | 单批次最多交给模型多少个片段，默认 120 |
+| `BOOTSTRAP_EMAIL` / `BOOTSTRAP_PASSWORD` | 首次启动创建的示范工作区管理员 |
+| `SESSION_TTL_HOURS` | 登录会话有效期，默认 168 小时 |
+| `COOKIE_SECURE` | HTTPS 部署时设为 `true` |
+| `DEMO_LOGIN_ENABLED` | 是否开放登录页的演示账号入口 |
+
+### 切换真实 WeKnora
+
+```dotenv
+WEKNORA_BASE_URL=https://your-weknora.example.com
+WEKNORA_API_KEY=your-api-key
+WEKNORA_DEFAULT_KB_ID=your-kb-id
+WEKNORA_MOCK_MODE=false
+```
+
+真实适配器调用 WeKnora 官方手动知识接口：
+
+```text
+POST /api/v1/knowledge-bases/{knowledge_base_id}/knowledge/manual
+```
+
+首次接入前需要在目标 WeKnora 版本上完成接口契约测试。产品不直接修改 WeKnora 数据库。
+
+### 接入大模型（可选）
+
+不接模型也能完整跑通：切分、类型判断、短内容检查和文旅主题关系都由确定性规则完成。
+接入模型后，规则仍然先跑一遍，模型只做规则做不好的部分：
+
+```dotenv
+LLM_ENABLED=true
+LLM_BASE_URL=https://api.deepseek.com/v1
+LLM_API_KEY=sk-...
+LLM_MODEL=deepseek-chat
+```
+
+- 只要接口符合 `POST {LLM_BASE_URL}/chat/completions`，DeepSeek、通义、Kimi、vLLM、Ollama 的 `/v1` 网关都可以直接用。
+- 模型只提交**标题、摘要、主题、实体、类型、置信度和问题**，正文永远是原文切片，交付给 Agent 的内容可以逐句回溯到资料。
+- 每条关系必须附两端原文证据；证据在原文里找不到就自动降权，人工复核时一眼能看出哪条不够硬。
+- 模型从原文推断出的分类属性只写成待确认项，不会自动改批次属性。
+- 调用失败、超时或返回的不是 JSON，都只降级到规则结果，并在批次详情里写明原因，不会让整个批次失败。
+- 批次详情会显示这批数据的处理引擎（规则抽取 / 大模型增强 · 模型名），`GET /api/v1/meta/capabilities` 供前端说明当前配置。
+
+成本控制：`LLM_UNITS_PER_CALL` 决定一次带几个片段（太少浪费调用，太多容易漏项）；
+`LLM_MAX_UNITS` 是单批次上限，超出部分保留规则结果并写入处理说明。
+
+## 主要 API
+
+| 方法 | 路径 | 作用 | 鉴权 |
+| --- | --- | --- | --- |
+| `POST` | `/api/v1/auth/register` | 创建工作区并登录 | 公开 |
+| `POST` | `/api/v1/auth/login` | 邮箱口令登录 | 公开 |
+| `POST` | `/api/v1/auth/demo` | 进入演示工作区 | 公开 |
+| `POST` | `/api/v1/auth/logout` | 注销当前会话 | 需登录 |
+| `GET` | `/api/v1/auth/me` | 当前账号与工作区 | 需登录 |
+| `GET` | `/api/v1/meta/options` | 知识归属、行业、产业环节和属性选项 | 公开 |
+| `GET` | `/api/v1/meta/capabilities` | 当前处理引擎与大模型配置状态 | 公开 |
+| `GET` | `/api/v1/members` | 成员列表 | 需登录 |
+| `GET` | `/api/v1/members/roles` | 角色与权限说明 | 需登录 |
+| `PATCH` | `/api/v1/members/{id}` | 调整成员角色 | 需 `member:manage` |
+| `DELETE` | `/api/v1/members/{id}` | 停用成员并清空其会话 | 需 `member:manage` |
+| `POST` | `/api/v1/members/invitations` | 生成邀请链接 | 需 `member:manage` |
+| `GET` | `/api/v1/members/invitations` | 待接受的邀请 | 需 `member:manage` |
+| `DELETE` | `/api/v1/members/invitations/{id}` | 撤销邀请 | 需 `member:manage` |
+| `GET` | `/api/v1/invitations/{token}` | 查看邀请内容 | 公开 |
+| `POST` | `/api/v1/invitations/{token}/accept` | 接受邀请并登录 | 公开 |
+| `POST` | `/api/v1/batches` | 创建处理批次 | 需登录 |
+| `POST` | `/api/v1/batches/{id}/assets` | 上传资料 | 需登录 |
+| `POST` | `/api/v1/batches/{id}/process` | 启动 AI 处理 | 需登录 |
+| `GET` | `/api/v1/batches/{id}` | 获取批次、知识单元、问题和关系 | 需登录 |
+| `PATCH` | `/api/v1/issues/{id}` | 确认或忽略质量问题 | 需登录 |
+| `PATCH` | `/api/v1/relations/{id}` | 采用或驳回知识关系 | 需登录 |
+| `POST` | `/api/v1/batches/{id}/deliveries` | 交付到 WeKnora | 需登录 |
+| `GET` | `/api/v1/units` | Headless 知识资产查询 | 需登录 |
+| `GET` | `/api/v1/integrations/weknora/status` | WeKnora 接入状态 | 需登录 |
+
+除 `/auth/*` 与 `/meta/options`、`/health` 外，所有接口都要求登录，并按当前工作区过滤数据；访问其他工作区的批次一律返回 404，不暴露资源是否存在。
+
+## 当前限制
+
+1. 大模型抽取已接入，但提示词只在示例资料和自建资料上验证过；真实教材、题库与展陈文案需要按批次抽检，逐步调整领域提示词与置信度阈值。
+2. 图片和音视频可以上传并进入质量队列，但 OCR、ASR 和视频关键帧处理尚未接入，会明确显示为“需要处理”，不会伪造结果。
+3. 周期更新页面已留出产品位置，调度器和增量差异任务尚未实现。
+4. 一个账号当前只属于一个工作区，多工作区切换与跨组织授权尚未实现；成员只能被停用，不能彻底删除（保留审计痕迹）。
+5. 数据库表由 SQLAlchemy 启动时创建，缺失列由启动补丁处理；正式环境需要引入 Alembic 迁移。
+6. WeKnora 真实交付适配器已按官方文档实现，但必须以目标部署版本完成契约验证后启用。
+7. 大模型调用是同步的，批次内串行执行；大文件批量处理需要引入可重试队列、并发限流和按工作区的额度控制。
+
+## 下一步
+
+1. 在真实教材与展陈语料上做抽检：建立标注集，按用途分别评估类型判断、摘要和关系的准确率，再据此调提示词。
+2. 增加 OCR、ASR、视频关键帧处理器和可重试任务队列，把大模型调用改成带并发与重试的后台任务。
+3. 实现每周数据源同步、增量 Diff 和交付撤销。
+4. 在真实 WeKnora 实例上完成导入、重解析、删除和升级契约测试。
+5. 多工作区切换与企业级授权范围。

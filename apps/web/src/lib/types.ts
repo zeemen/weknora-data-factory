@@ -1,0 +1,281 @@
+export type ScopeType = "industry" | "chain" | "enterprise";
+export type PurposeType = "education_tutoring" | "tourism_guide" | "general";
+export type BatchStatus =
+  | "draft"
+  | "processing"
+  | "pending_review"
+  | "ready"
+  | "delivering"
+  | "delivered"
+  | "failed";
+
+export interface ScopeOption {
+  value: ScopeType;
+  label: string;
+  description: string;
+  visibility: string;
+}
+
+export interface ChainOption {
+  code: string;
+  name: string;
+}
+
+export interface IndustryOption {
+  code: string;
+  name: string;
+  chains: ChainOption[];
+}
+
+export interface EnterpriseOption {
+  id: string;
+  name: string;
+  industry: string;
+}
+
+export interface PurposeOption {
+  code: PurposeType;
+  name: string;
+  template_name: string;
+  description: string;
+  features: string[];
+}
+
+export interface AttributeField {
+  key: string;
+  label: string;
+  options?: string[];
+  placeholder?: string;
+  required: boolean;
+}
+
+export interface CatalogOptions {
+  scopes: ScopeOption[];
+  industries: IndustryOption[];
+  enterprises: EnterpriseOption[];
+  purposes: PurposeOption[];
+  attribute_fields: Record<PurposeType, AttributeField[]>;
+}
+
+export interface BatchAttributes {
+  [key: string]: string | number | boolean;
+}
+
+export interface BatchSummary {
+  id: string;
+  name: string;
+  scope_type: ScopeType;
+  industry_code: string;
+  industry_name: string;
+  chain_code: string;
+  chain_name: string;
+  enterprise_id: string | null;
+  enterprise_name: string | null;
+  purpose: PurposeType;
+  template_name: string;
+  attributes: BatchAttributes;
+  status: BatchStatus;
+  engine: "llm" | "rules";
+  engine_model: string | null;
+  engine_note: string | null;
+  total_assets: number;
+  total_units: number;
+  total_issues: number;
+  open_issues: number;
+  error_message: string | null;
+  created_by_name: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Asset {
+  id: string;
+  filename: string;
+  mime_type: string | null;
+  size_bytes: number;
+  sha256: string;
+  status: string;
+  unit_count: number;
+  error_message: string | null;
+  created_at: string;
+}
+
+export interface KnowledgeUnit {
+  id: string;
+  asset_id: string;
+  asset_name: string | null;
+  unit_type: string;
+  title: string;
+  content: string;
+  metadata_json: Record<string, unknown>;
+  source_locator: string;
+  confidence: number;
+  status: string;
+  created_at: string;
+}
+
+export interface QualityIssue {
+  id: string;
+  batch_id: string;
+  asset_id: string | null;
+  unit_id: string | null;
+  severity: "error" | "warning" | "info";
+  code: string;
+  title: string;
+  detail: string;
+  suggestion: string | null;
+  status: "open" | "resolved" | "ignored";
+  resolved_by_name: string | null;
+  resolved_at: string | null;
+  created_at: string;
+}
+
+export interface KnowledgeRelation {
+  id: string;
+  source_unit_id: string;
+  target_unit_id: string;
+  source_title: string | null;
+  target_title: string | null;
+  relation_type: string;
+  label: string;
+  evidence_source: string;
+  evidence_target: string;
+  confidence: number;
+  status: "suggested" | "accepted" | "rejected";
+  created_at: string;
+}
+
+export interface Delivery {
+  id: string;
+  batch_id: string;
+  batch_name: string | null;
+  target_kb_id: string;
+  target_kb_name: string;
+  mode: "mock" | "live";
+  status: string;
+  message: string | null;
+  external_ids: string[];
+  created_by_name: string | null;
+  created_at: string;
+}
+
+export interface BatchDetail extends BatchSummary {
+  assets: Asset[];
+  units: KnowledgeUnit[];
+  issues: QualityIssue[];
+  relations: KnowledgeRelation[];
+  deliveries: Delivery[];
+}
+
+export interface UploadResult {
+  accepted: Asset[];
+  duplicates: string[];
+}
+
+export interface WeKnoraStatus {
+  configured: boolean;
+  mock_mode: boolean;
+  base_url: string;
+  default_kb_id: string;
+  mode_label: string;
+}
+
+export interface ExtractorCapability {
+  engine: "llm" | "rules";
+  label: string;
+  model: string;
+  enabled: boolean;
+  hint: string;
+}
+
+export interface Capabilities {
+  extractor: ExtractorCapability;
+}
+
+export interface UnitList {
+  items: KnowledgeUnit[];
+  total: number;
+}
+
+export interface BatchCreatePayload {
+  name?: string;
+  scope_type: ScopeType;
+  industry_code: string;
+  chain_code: string;
+  enterprise_id: string | null;
+  purpose: PurposeType;
+  attributes: BatchAttributes;
+}
+
+export type Role = "owner" | "editor" | "reviewer" | "viewer";
+
+export type Permission = "batch:write" | "review" | "deliver" | "member:manage";
+
+export interface Account {
+  id: string;
+  email: string;
+  name: string;
+  role: Role;
+  role_label: string;
+  is_demo: boolean;
+}
+
+export interface Workspace {
+  id: string;
+  name: string;
+  slug: string;
+}
+
+export interface AuthState {
+  user: Account;
+  workspace: Workspace;
+  permissions: Permission[];
+  demo_login_enabled: boolean;
+}
+
+export interface Member {
+  id: string;
+  email: string;
+  name: string;
+  role: Role;
+  role_label: string;
+  is_active: boolean;
+  is_demo: boolean;
+  is_self: boolean;
+  last_login_at: string | null;
+  created_at: string;
+}
+
+export interface Invitation {
+  id: string;
+  email: string;
+  role: Role;
+  role_label: string;
+  status: "pending" | "accepted" | "revoked" | "expired";
+  invite_path: string | null;
+  invited_by_name: string | null;
+  expires_at: string;
+  created_at: string;
+}
+
+export interface InvitationPreview {
+  workspace_name: string;
+  email: string;
+  role: Role;
+  role_label: string;
+  invited_by_name: string | null;
+}
+
+export interface RoleOption {
+  value: Role;
+  label: string;
+  description: string;
+  permissions: Permission[];
+}
+
+export interface RegisterPayload {
+  email: string;
+  password: string;
+  workspace_name: string;
+  name?: string;
+}
