@@ -33,6 +33,71 @@ CHUNK_MIN_CHARS = 60
 SHORT_BODY_MIN_CHARS = 24
 
 HEADING_PATTERN = re.compile(r"^\s{0,3}#{1,6}\s+\S")
+# 教材、教案、PDF 转出的资料里，小节标题多数是中文序号而不是 Markdown 的 #。
+# 只认 # 会让一份正常分节的章节整体变成一个知识单元，后面的小节全部埋在里面。
+CN_HEADING_PATTERN = re.compile(
+    r"^\s*(?:"
+    r"[一二三四五六七八九十]+\s*[、.．]"
+    r"|第\s*[一二三四五六七八九十百]+\s*[节章部讲]"
+    r"|（\s*[一二三四五六七八九十]+\s*）"
+    r"|[（(]\s*\d+\s*[）)]"
+    r")\s*\S"
+)
+# 中文序号标题长度有限。放宽到 40 字是为了容下「三、从微观角度解释质量守恒定律」这类
+# 一句话小结，同时避免把「三、四年间……」这种正文误判成标题。
+CN_HEADING_MAX_CHARS = 40
+# 中文序号后面跟的是标题短语，不会带句读。「三、四年间，他一直在这里工作。」
+# 这种正文句子正是靠标点被挡掉的。
+CN_HEADING_BODY_PUNCTUATION = "，。！？；："
+
+# PDF 转出常见的页眉页脚：单独成段的「第 14 页」「- 12 -」「Page 3」。
+# 这些行不是知识，直接建成知识单元会污染交付内容。
+PAGE_NOISE_PATTERN = re.compile(
+    r"^\s*(?:"
+    r"第\s*\d+\s*页(?:\s*[/／]\s*共\s*\d+\s*页)?"
+    r"|[-—–]\s*\d+\s*[-—–]"
+    r"|page\s*\d+(?:\s*(?:of|/)\s*\d+)?"
+    r")",
+    re.IGNORECASE,
+)
+PAGE_NOISE_MAX_CHARS = 40
+
+
+def _is_heading(line: str) -> bool:
+    """判断一行是不是小节标题。"""
+    if HEADING_PATTERN.match(line):
+        return True
+    stripped = line.strip()
+    if not stripped or len(stripped) > CN_HEADING_MAX_CHARS:
+        return False
+    if any(mark in stripped for mark in CN_HEADING_BODY_PUNCTUATION):
+        return False
+    return bool(CN_HEADING_PATTERN.match(stripped))
+
+
+def _is_page_noise(chunk: str) -> bool:
+    """页眉页脚不算知识，跳过比建成空单元更干净。"""
+    stripped = chunk.strip()
+    if not stripped or len(stripped) > PAGE_NOISE_MAX_CHARS:
+        return False
+    return bool(PAGE_NOISE_PATTERN.match(stripped))
+
+
+# 没有层级标题时，独立成段的短行多半是篇名：古诗的题目、展品名录的条目、术语表的词条。
+TITLE_LINE_MAX_CHARS = 10
+TITLE_LINE_PUNCTUATION = "，。；：？！、,.;:?!"
+
+
+def _looks_like_title_line(block: str) -> bool:
+    text = block.strip()
+    if not text or len(text) > TITLE_LINE_MAX_CHARS:
+        return False
+    if any(mark in text for mark in TITLE_LINE_PUNCTUATION):
+        return False
+    # 「第 14 页」这类页眉不能当篇名。
+    if text.startswith("第") and any(ch.isdigit() for ch in text):
+        return False
+    return True
 
 logger = logging.getLogger(__name__)
 
@@ -47,8 +112,8 @@ def _split_on_headings(text: str) -> list[str]:
     blocks: list[str] = []
     current: list[str] = []
     for line in text.splitlines():
-        if HEADING_PATTERN.match(line) and any(
-            item.strip() and not HEADING_PATTERN.match(item) for item in current
+        if _is_heading(line) and any(
+            item.strip() and not _is_heading(item) for item in current
         ):
             blocks.append("\n".join(current).strip())
             current = [line]
@@ -93,13 +158,33 @@ def _split_sections(section: ExtractedSection) -> list[str]:
             chunks.extend(_pack_blocks([heading_block]))
     else:
         blocks = [block.strip() for block in re.split(r"\n\s*\n", section.text) if block.strip()]
-        chunks = _pack_blocks(blocks or [section.text.strip()])
+        chunks = _split_on_title_lines(blocks) if any(
+            _looks_like_title_line(block) for block in blocks
+        ) else _pack_blocks(blocks or [section.text.strip()])
     return chunks
 
 
+def _split_on_title_lines(blocks: list[str]) -> list[str]:
+    """没有层级标题时，按独立成段的短行切分。
+
+    古诗三首、展品名录、术语表都是这个形态：篇名单独一行，下面是正文。
+    按长度打包会把一整组诗合成一个单元，等于交付给 Agent 一个混杂的片段。
+    """
+    chunks: list[str] = []
+    current: list[str] = []
+    for block in blocks:
+        if _looks_like_title_line(block) and current:
+            chunks.append("\n\n".join(current))
+            current = []
+        current.append(block)
+    if current:
+        chunks.append("\n\n".join(current))
+    return [chunk.strip() for chunk in chunks if chunk.strip()]
+
+
 def _strip_headings(content: str) -> str:
-    """去掉片段里的 Markdown 标题行，只留下正文。"""
-    body = "\n".join(line for line in content.splitlines() if not HEADING_PATTERN.match(line))
+    """去掉片段里的标题行，只留下正文。"""
+    body = "\n".join(line for line in content.splitlines() if not _is_heading(line))
     return body.strip()
 
 
@@ -330,9 +415,13 @@ def _process_asset(session: Session, batch: Batch, asset: SourceAsset) -> tuple[
     asset_units: list[KnowledgeUnit] = []
     used_titles: set[str] = set()
     total_chunks = 0
+    skipped_noise = 0
     for section in sections:
         detected = detect_attributes(section.text, batch.purpose)
-        chunks = _split_sections(section)
+        raw_chunks = _split_sections(section)
+        # 页眉页脚不是知识，建成单元会直接污染交付内容。
+        chunks = [chunk for chunk in raw_chunks if not _is_page_noise(chunk)]
+        skipped_noise += len(raw_chunks) - len(chunks)
         total_chunks += len(chunks)
         for chunk_index, chunk in enumerate(chunks[:MAX_UNITS_PER_ASSET], start=1):
             # 标题单独存 title，正文里不再重复标题行，避免预览和交付时出现两遍标题。
@@ -387,13 +476,18 @@ def _process_asset(session: Session, batch: Batch, asset: SourceAsset) -> tuple[
     if not asset_units:
         asset.status = "needs_attention"
         asset.error_message = "未生成知识单元"
+        detail = (
+            f"文件里只识别到 {skipped_noise} 段页眉页脚，没有可交付的正文。"
+            if skipped_noise
+            else "文件中没有足够的内容用于生成知识片段。"
+        )
         _add_asset_issue(
             session,
             batch,
             asset,
             severity="error",
             title="未生成知识单元",
-            detail="文件中没有足够的内容用于生成知识片段。",
+            detail=detail,
         )
         return 0, issue_count + 1
 

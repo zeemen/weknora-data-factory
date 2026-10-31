@@ -132,7 +132,26 @@ ARTIFACT_TERMS = (
     "家具",
     "雕塑",
     "拓片",
+    # 金银器是唐代以降展陈的主力类目。
+    "金器",
+    "银器",
+    "金银器",
+    "铜器",
+    "漆器",
+    "石刻",
+    "石窟",
+    "遗址",
+    # 产品定位包含「5A 景区（含展馆）导览」，建筑与景点点位必须能识别，
+    # 否则太和殿、雷峰塔、断桥这类主力讲解内容会被判成普通段落。
+    "建筑",
+    "殿",
+    "塔",
+    "桥",
+    "堤",
+    "园林",
 )
+# 「真赏斋图」「落霞孤鹜图」这类标题直指一件作品，不必等正文出现「书画」。
+ARTWORK_SUFFIXES = ("图", "卷", "轴", "册", "帖", "碑")
 PERSON_TERMS = (
     "生平",
     "生卒",
@@ -180,6 +199,12 @@ def _match(text: str, terms: tuple[str, ...]) -> bool:
     return any(term in text for term in terms)
 
 
+def _title_is_artwork(title: str) -> bool:
+    """标题本身以作品体裁词收尾时，直接判为展品。"""
+    stripped = title.strip().rstrip("·0123456789 ")
+    return len(stripped) >= 3 and stripped.endswith(ARTWORK_SUFFIXES)
+
+
 def infer_unit_type(text: str, purpose: str, title: str = "") -> str:
     """判断知识单元类型。
 
@@ -196,7 +221,11 @@ def infer_unit_type(text: str, purpose: str, title: str = "") -> str:
         # 展览资料里“人物”“场景”常作为描述词出现，先判断服务信息和展品，再判断人物。
         if _match(title, SERVICE_TERMS) or _match(head, SERVICE_TERMS):
             return "service_note"
-        if _match(title, ARTIFACT_TERMS) or _match(head, ARTIFACT_TERMS):
+        if (
+            _match(title, ARTIFACT_TERMS)
+            or _match(head, ARTIFACT_TERMS)
+            or _title_is_artwork(title)
+        ):
             return "artifact"
         if _match(title, PERSON_TERMS) or _match(head, PERSON_TERMS):
             return "person"

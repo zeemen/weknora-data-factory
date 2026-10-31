@@ -20,6 +20,8 @@ dependencies = [
 dev = [
   "pytest>=8.4.0,<9.0.0",
   "ruff>=0.12.0,<1.0.0",
+  # 评估语料的标注用 YAML front matter，只有开发期需要。
+  "pyyaml>=6.0.0,<7.0.0",
 ]
 
 [build-system]
