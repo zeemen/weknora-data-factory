@@ -304,6 +304,8 @@ export interface OcrCapability {
   label: string;
   hint: string;
   lang: string;
+  /** 能否一次解析整份长文档并跨页合并段落（云端 Unlimited-OCR 为 true）。 */
+  long_document?: boolean;
 }
 
 export interface AsrCapability {

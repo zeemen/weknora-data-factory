@@ -339,6 +339,9 @@ class OcrCapability(BaseModel):
     label: str
     hint: str
     lang: str
+    # 能否一次解析整份长文档并跨页合并段落。云端 Unlimited-OCR 为 True，
+    # 本地逐页识别的 PaddleOCR 为 False —— 界面据此说明「长文档」能力差异。
+    long_document: bool = False
 
 
 class AsrCapability(BaseModel):

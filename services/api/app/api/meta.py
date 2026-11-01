@@ -9,9 +9,57 @@ from app.catalog import (
 )
 from app.integrations.llm import LLMClient
 from app.schemas import CapabilitiesResponse
-from app.services import asr, ocr, video
+from app.services import asr, ocr, unlimited_ocr, video
 
 router = APIRouter(prefix="/meta", tags=["meta"])
+
+
+def _ocr_capability(settings) -> dict:
+    """报告"这一次到底由谁在识别"。
+
+    三种引擎配置要给出三种不同的答案，不能只报一个 available：
+    PaddleOCR 给逐字结果，云端 Unlimited-OCR 给版面重排后的结构化正文，
+    两者的能力边界完全不同 —— 前者读不了公式和表格，后者正文不等于原图。
+    """
+    local = ocr.describe(settings.ocr_lang)
+    cloud = unlimited_ocr.describe(settings)
+    engine = (settings.ocr_engine or "auto").strip().lower()
+
+    if engine == "paddle":
+        info = local
+    elif engine == "unlimited":
+        info = cloud if cloud["available"] else {
+            **cloud,
+            "available": False,
+            "label": "云端识别未配置",
+            "hint": (
+                "OCR_ENGINE=unlimited，但 BAIDU_OCR_API_KEY / BAIDU_OCR_SECRET_KEY "
+                "没有配置，图片与扫描件暂不可识别。"
+            ),
+        }
+    elif cloud["available"]:
+        info = cloud
+        if local["available"]:
+            info = {**cloud, "hint": f"{cloud['hint']}本地 PaddleOCR 作为失败回退。"}
+    else:
+        info = local
+        if not local["available"]:
+            info = {
+                **local,
+                "hint": (
+                    f"{local['hint']} 也可以在 BAIDU_OCR_API_KEY / BAIDU_OCR_SECRET_KEY "
+                    "配置云端识别，公式与表格还原得更好。"
+                ),
+            }
+
+    if not settings.ocr_enabled:
+        info = {
+            **info,
+            "available": False,
+            "label": "OCR 已关闭",
+            "hint": "OCR_ENABLED=false。图片与扫描件会作为待处理资料列出，不会被识别。",
+        }
+    return info
 
 
 @router.get("/options")
@@ -37,14 +85,7 @@ def get_capabilities(request: Request) -> dict:
         hint = "已开启大模型，但缺少接口地址或模型名，处理时会退回规则抽取。"
     else:
         hint = "当前使用规则抽取：切分、分类与检查可靠，但摘要和关系判断不如大模型。"
-    ocr_info = ocr.describe(settings.ocr_lang)
-    if not settings.ocr_enabled:
-        ocr_info = {
-            **ocr_info,
-            "available": False,
-            "label": "OCR 已关闭",
-            "hint": "OCR_ENABLED=false。图片与扫描件会作为待处理资料列出，不会被识别。",
-        }
+    ocr_info = _ocr_capability(settings)
 
     asr_info = asr.describe(settings.asr_model, settings.asr_language)
     if not settings.asr_enabled:
@@ -55,13 +96,14 @@ def get_capabilities(request: Request) -> dict:
             "hint": "ASR_ENABLED=false。音频与视频会作为待处理资料列出，其中的语音不会被整理成文字。",
         }
     video_info = video.describe(settings.video_keyframes_enabled)
-    # 画面文字要靠 OCR 读出来，OCR 没装时不要说视频画面能处理。
-    if video_info["available"] and not ocr_info["available"]:
+    # 画面文字要逐帧读，走的是本地引擎。云端识别可用不代表视频画面能读 ——
+    # 一帧一次远程调用，24 帧要等好几分钟，这条路径只支持本地 OCR。
+    if video_info["available"] and not ocr.available():
         video_info = {
             **video_info,
             "available": False,
             "label": "视频画面暂不可读",
-            "hint": "视频抽帧可运行，但读取画面上的文字需要 OCR 组件。",
+            "hint": "视频抽帧可运行，但读取画面上的文字需要本地 OCR 组件（云端识别不走视频画面）。",
             "keyframes": False,
         }
 

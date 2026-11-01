@@ -54,6 +54,24 @@ class Settings(BaseSettings):
     # 不会把图片伪造成「已处理」。开关只是允许关掉，实现能力仍取决于依赖是否安装。
     ocr_enabled: bool = True
     ocr_lang: str = "ch"
+    # 识别引擎：auto 优先用已配置的云端 Unlimited-OCR，不可用再退回本地 PaddleOCR；
+    # paddle 只用本地；unlimited 只用云端（配置缺失时如实报错，不偷偷换引擎）。
+    # 云端引擎能还原公式与表格、跨页合并段落，代价是数据出内网且按页计费。
+    ocr_engine: str = "auto"
+    # 百度智能云「文档解析（Unlimited-OCR）」凭据。两个都为空时视为未配置，
+    # 能力接口如实报告「未配置云端识别」，绝不假装可用。
+    baidu_ocr_api_key: str = ""
+    baidu_ocr_secret_key: str = ""
+    baidu_ocr_base_url: str = "https://aip.baidubce.com"
+    # 提交与查询都是异步任务接口，官方建议 5–10 秒轮询一次。
+    baidu_ocr_poll_seconds: float = 5.0
+    # 单份文件最长等多久。500 页的扫描件在官方侧也要几分钟，给足余量。
+    baidu_ocr_max_wait_seconds: int = 900
+    baidu_ocr_timeout_seconds: float = 60.0
+    # 同一份文件（按内容 sha256）重复处理时复用上次结果，避免重复计费。
+    baidu_ocr_cache: bool = True
+    # 教材翻拍页常有防伪水印，擦除会改变原图，默认关掉让结果更接近原文。
+    baidu_ocr_erase_watermark: bool = False
     # 低于这个置信度的识别行直接丢弃：错字比没有更危险，会污染交付给 Agent 的正文。
     ocr_min_confidence: float = 0.5
     # 扫描件渲染精度。200 DPI 对小字号教材正文足够，再高只是变慢。

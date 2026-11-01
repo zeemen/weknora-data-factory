@@ -58,6 +58,17 @@ export function unitOcrConfidence(unit: {
   return typeof confidence === "number" ? confidence : null;
 }
 
+/**
+ * 识别这一段的引擎。云端 Unlimited-OCR 不给逐行置信度，所以不能只靠
+ * `unitOcrConfidence` 判断「这段是识别出来的」—— 那样云端结果会没有徽章。
+ */
+export function unitOcrEngine(unit: { metadata_json?: Record<string, unknown> }): string | null {
+  const value = unit.metadata_json?.ocr;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const engine = (value as Record<string, unknown>).engine;
+  return typeof engine === "string" && engine ? engine : null;
+}
+
 /** 这段文字是从录音里听出来的吗。原生资料返回 null。 */
 export function unitAsr(unit: { metadata_json?: Record<string, unknown> }): AsrMeta | null {
   const value = unit.metadata_json?.asr;
@@ -91,10 +102,10 @@ export function unitSourceLabel(unit: {
   source_locator?: string;
 }): string {
   if (unitAsr(unit)) return "语音转写";
-  if (unitOcrConfidence(unit) !== null) {
-    return unit.source_locator?.includes("视频画面") ? "视频画面" : "图片识别";
-  }
-  return "";
+  const engine = unitOcrEngine(unit);
+  if (!engine) return "";
+  if (unit.source_locator?.includes("视频画面")) return "视频画面";
+  return engine === "unlimited-ocr" ? "云端识别" : "图片识别";
 }
 
 export function unitTopics(unit: { metadata_json?: Record<string, unknown> }): string[] {

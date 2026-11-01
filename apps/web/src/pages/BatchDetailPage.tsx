@@ -33,6 +33,7 @@ import {
   unitAsr,
   unitEntities,
   unitOcrConfidence,
+  unitOcrEngine,
   unitSourceLabel,
   unitSummary,
   unitTopics,
@@ -563,6 +564,7 @@ export function BatchDetailPage() {
                     const topics = unitTopics(unit);
                     const entities = unitEntities(unit);
                     const ocrConfidence = unitOcrConfidence(unit);
+                    const ocrEngine = unitOcrEngine(unit);
                     const asrMeta = unitAsr(unit);
                     return (
                       <details
@@ -587,10 +589,14 @@ export function BatchDetailPage() {
                                   已被取代
                                 </span>
                               )}
-                              {ocrConfidence !== null && (
+                              {ocrEngine && (
                                 <span
                                   className="rounded-full border border-line px-2 py-0.5 text-[10px] text-muted"
-                                  title={`${unitSourceLabel(unit)}，平均置信度 ${Math.round(ocrConfidence * 100)}%`}
+                                  title={
+                                    ocrConfidence !== null
+                                      ? `${unitSourceLabel(unit)}，平均置信度 ${Math.round(ocrConfidence * 100)}%`
+                                      : `${unitSourceLabel(unit)}：正文由云端模型按版面重排，没有逐行置信度，重要内容建议对照原件抽查`
+                                  }
                                 >
                                   {unitSourceLabel(unit) || "图片识别"}
                                 </span>

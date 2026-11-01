@@ -497,7 +497,13 @@ def _process_asset(
     for section in sections:
         # 机器识别的文字允许有错字，可信度低于阈值时必须让人工看一眼，
         # 而不是当成正常内容交付给 Agent。
-        if section.ocr and (section.ocr_confidence or 0) < OCR_REVIEW_THRESHOLD:
+        # 云端引擎不给逐行置信度，`ocr_confidence` 是 None —— 那种情况不伪造分数，
+        # 由单元置信度（低于原生文字层）与「云端识别」定位串来体现差异。
+        if (
+            section.ocr
+            and section.ocr_confidence is not None
+            and section.ocr_confidence < OCR_REVIEW_THRESHOLD
+        ):
             _open_issue(
                 session,
                 batch,
@@ -572,9 +578,14 @@ def _process_asset(
             metadata["pipeline_version"] = "deterministic-0.1"
             if section.ocr:
                 # 让下游知道这段是识别出来的：排查错字时优先看这些单元。
+                # 引擎要分开记：本地逐行识别与云端版面重排的正文可信度不是一回事。
                 metadata["ocr"] = {
-                    "engine": "paddleocr",
-                    "mean_confidence": round(section.ocr_confidence or 0.0, 3),
+                    "engine": section.ocr_engine,
+                    "mean_confidence": (
+                        round(section.ocr_confidence, 3)
+                        if section.ocr_confidence is not None
+                        else None
+                    ),
                     "locator": section.locator,
                 }
             if section.asr:

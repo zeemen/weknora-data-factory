@@ -12,7 +12,7 @@ from pptx import Presentation
 from pypdf import PdfReader
 
 from app.config import Settings
-from app.services import asr, ocr, video
+from app.services import asr, ocr, unlimited_ocr, video
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +61,9 @@ class ExtractedSection:
     # 识别内容允许有错字，原生文本不该有。
     ocr: bool = False
     ocr_confidence: float | None = None
+    # 识别引擎。PaddleOCR 给逐字结果，云端 Unlimited-OCR 给重排后的结构化正文，
+    # 两者的可信度不是一回事，交付后必须能分开追溯。
+    ocr_engine: str = "paddleocr"
     # 语音转写的证据：引擎、模型、语种、平均置信度与这段时间区间。
     # Agent 引用时要能知道「这句是从录音里听出来的」，听错是可能的。
     asr: dict[str, Any] | None = None
@@ -102,7 +105,12 @@ def _pdf_sections(path: Path, settings: Settings | None = None) -> list[Extracte
         page_texts[index] = _clean(page.extract_text() or "")
 
     scanned = [index for index, text in page_texts.items() if not text.strip()]
-    recognized = _ocr_pdf_pages(path, scanned, settings)
+    # 云端引擎一次能解析整份文档并按页返回结构，先用它；只有它没覆盖到的页
+    # 才回退本地 OCR —— 反过来做等于把已经识别好的页再识别一遍。
+    cloud, cloud_error = _cloud_pdf_pages(path, scanned, settings)
+    recognized = _ocr_pdf_pages(
+        path, [index for index in scanned if index not in cloud], settings
+    )
 
     sections: list[ExtractedSection] = []
     for index, text in page_texts.items():
@@ -118,6 +126,10 @@ def _pdf_sections(path: Path, settings: Settings | None = None) -> list[Extracte
                     confidence=78,
                 )
             )
+            continue
+
+        if index in cloud:
+            sections.append(cloud[index])
             continue
 
         result = recognized.get(index)
@@ -136,7 +148,7 @@ def _pdf_sections(path: Path, settings: Settings | None = None) -> list[Extracte
         )
 
     if not sections and scanned:
-        raise EmptyDocumentError(_scanned_hint(settings))
+        raise EmptyDocumentError(_scanned_hint(settings, cloud_error))
     return sections
 
 
@@ -146,13 +158,151 @@ def _ocr_usable(settings: Settings | None) -> bool:
     return ocr.available()
 
 
-def _scanned_hint(settings: Settings | None) -> str:
-    if not _ocr_usable(settings):
-        return (
-            "这份文件是扫描件，没有文字层。识别扫描件需要 OCR 组件，"
-            "当前环境未安装：pip install -e \"services/api[ocr]\""
+def _local_ocr_usable(settings: Settings | None) -> bool:
+    """本地引擎是否可用。
+
+    与 `_usable` 的区别只在云端：`OCR_ENGINE=unlimited` 时上层可以完全不装
+    PaddleOCR，但视频关键帧仍要逐帧读画面 —— 那种场景下必须老老实实说
+    「画面读不了」，而不是假装读了。
+    """
+    if settings is not None and not settings.ocr_enabled:
+        return False
+    return ocr.available()
+
+
+def _unlimited_usable(settings: Settings | None) -> bool:
+    if settings is None or not settings.ocr_enabled:
+        return False
+    if settings.ocr_engine not in ("auto", "unlimited"):
+        return False
+    return unlimited_ocr.available(settings)
+
+
+def _cloud_pdf_pages(
+    path: Path,
+    pages: list[int],
+    settings: Settings | None,
+) -> tuple[dict[int, ExtractedSection], str | None]:
+    """把没有文字层的页交给云端解析。返回值第二项是失败原因，用于如实告知用户。
+
+    整份文件一次提交，只指定需要识别的页（`page_filter` 从 0 开始）：
+    这样既有文字层的页不用重复付费，跨页接续的段落又能在同一次请求里合并。
+    """
+    if not pages or settings is None or not _unlimited_usable(settings):
+        return {}, None
+
+    max_pages = settings.ocr_max_pages
+    selected = pages[:max_pages]
+    if len(pages) > max_pages:
+        logger.warning(
+            "PDF 共 %d 页需要识别，本次只处理前 %d 页（OCR_MAX_PAGES）", len(pages), max_pages
         )
-    return "扫描件经过识别后没有取得可用文字，可能图片过于模糊或分辨率过低。"
+
+    try:
+        document = unlimited_ocr.parse_file(
+            path,
+            settings,
+            page_filter=[page - 1 for page in selected],
+            cache_dir=settings.data_dir / "ocr-cache",
+        )
+    except unlimited_ocr.UnlimitedOcrError as exc:
+        # 云端失败不能把整份文件判死：回退本地引擎，能力差异如实体现在 locator 上。
+        logger.warning("云端识别失败，回退本地 OCR：%s", exc)
+        return {}, str(exc)
+
+    wanted = set(selected)
+    sections: dict[int, ExtractedSection] = {}
+    for page in document.pages:
+        if page.page_num not in wanted:
+            continue
+        body = page.markdown().strip()
+        if not body:
+            continue
+        sections[page.page_num] = ExtractedSection(
+            title=_cloud_title(body) or f"第 {page.page_num} 页",
+            text=body,
+            locator=f"第 {page.page_num} 页（云端识别）",
+            confidence=unlimited_ocr.DEFAULT_CONFIDENCE,
+            ocr=True,
+            ocr_confidence=None,
+            ocr_engine=unlimited_ocr.ENGINE,
+        )
+    return sections, None
+
+
+def _cloud_file_section(
+    path: Path, settings: Settings | None, *, kind_label: str
+) -> tuple[ExtractedSection | None, str | None]:
+    """整份文件交给云端解析，合成一个 section。第二项是失败原因。
+
+    图片走这条路；PDF 只有在云端没给结构化结果时才用它 —— 这时候给不出页码，
+    只能说明「整份文件」。宁可定位粗一点，也不要编一个假页码让 Agent 引用错来源。
+    """
+    if settings is None or not _unlimited_usable(settings):
+        return None, None
+    try:
+        document = unlimited_ocr.parse_file(
+            path, settings, cache_dir=settings.data_dir / "ocr-cache"
+        )
+    except unlimited_ocr.UnlimitedOcrError as exc:
+        logger.warning("云端识别失败，回退本地 OCR：%s", exc)
+        return None, str(exc)
+
+    if document.pages:
+        body = "\n\n".join(page.markdown() for page in document.pages if page.markdown().strip())
+    else:
+        body = (document.whole_markdown or "").strip()
+    if not body:
+        return None, "云端接口返回成功，但结果里没有可用的文字"
+
+    pages = max(document.page_count, len(document.pages), 1)
+    locator = f"{kind_label}（云端识别）" if pages <= 1 else f"{kind_label}（云端识别，{pages} 页）"
+    section = ExtractedSection(
+        title=_cloud_title(body) or path.stem,
+        text=body,
+        locator=locator,
+        confidence=unlimited_ocr.DEFAULT_CONFIDENCE,
+        ocr=True,
+        ocr_confidence=None,
+        ocr_engine=unlimited_ocr.ENGINE,
+    )
+    return section, None
+
+
+def _cloud_title(body: str) -> str:
+    """取第一个标题行。云端结果带 # 层级，比「第一行前 80 字」准确得多。"""
+    for line in body.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if stripped.startswith("#"):
+            return stripped.lstrip("#").strip()[:80]
+        return stripped[:80]
+    return ""
+
+
+def _scanned_hint(settings: Settings | None, cloud_error: str | None = None) -> str:
+    if cloud_error:
+        # 云端已配置但这次真的失败了：必须把失败原因说出来，
+        # 否则用户会以为是自己原件太糊，白折腾一轮。
+        tail = (
+            "本地 OCR 也没有取得可用文字。"
+            if _ocr_usable(settings)
+            else "本地 OCR 组件也未安装：pip install -e \"services/api[ocr]\""
+        )
+        return f"扫描件没有文字层，云端识别失败：{cloud_error}。{tail}"
+    if _unlimited_usable(settings) or _ocr_usable(settings):
+        return "扫描件经过识别后没有取得可用文字，可能图片过于模糊或分辨率过低。"
+    if settings is not None and settings.ocr_engine in ("auto", "unlimited"):
+        return (
+            "这份文件是扫描件，没有文字层。识别扫描件需要 OCR："
+            "云端引擎尚未配置（BAIDU_OCR_API_KEY / BAIDU_OCR_SECRET_KEY），"
+            "本地引擎也未安装（pip install -e \"services/api[ocr]\"）。"
+        )
+    return (
+        "这份文件是扫描件，没有文字层。识别扫描件需要 OCR 组件，"
+        "当前环境未安装：pip install -e \"services/api[ocr]\""
+    )
 
 
 def _ocr_confidence(result: ocr.OcrResult | None) -> int:
@@ -204,10 +354,26 @@ def _ocr_pdf_pages(
 
 
 def _image_sections(path: Path, settings: Settings | None = None) -> list[ExtractedSection]:
-    """整幅图片识别。展陈照片、教材翻拍页都走这条路。"""
+    """整幅图片识别。展陈照片、教材翻拍页都走这条路。
+
+    优先走云端：教材翻拍页上的公式和表格是本地逐行引擎最读不准的部分，
+    序号与分式会被拆成散字。云端不可用时再落到本地引擎，结果同样可用，
+    只是公式与表格还原得差一些。
+    """
+    cloud, cloud_error = _cloud_file_section(path, settings, kind_label="图片识别")
+    if cloud is not None:
+        return [cloud]
+
     if not _ocr_usable(settings):
+        if cloud_error:
+            raise UnsupportedFileError(
+                f"图片识别失败：{cloud_error}。"
+                "本地 OCR 组件也未安装：pip install -e \"services/api[ocr]\""
+            )
         raise UnsupportedFileError(
-            "图片需要 OCR 才能处理，当前环境未安装 OCR 组件：pip install -e \"services/api[ocr]\""
+            "图片需要 OCR 才能处理。当前既没有配置云端识别"
+            "（BAIDU_OCR_API_KEY / BAIDU_OCR_SECRET_KEY），也没有安装本地组件："
+            "pip install -e \"services/api[ocr]\""
         )
     try:
         image = ocr.read_image(path)
@@ -237,6 +403,16 @@ def _image_sections(path: Path, settings: Settings | None = None) -> list[Extrac
             ocr_confidence=result.mean_confidence,
         )
     ]
+
+
+def _video_ocr_hint(settings: Settings | None) -> str:
+    """视频画面为什么不用云端引擎：一帧一次远程调用，24 帧要等好几分钟。"""
+    if _unlimited_usable(settings) and not ocr.available():
+        return (
+            "视频画面走的是一帧一次识别，逐帧调用云端接口太慢，"
+            "所以只支持本地 OCR 组件；当前未安装，画面上的文字读不出来。"
+        )
+    return "读取视频画面上的文字需要 OCR 组件，当前环境未安装。"
 
 
 def _asr_usable(settings: Settings | None) -> bool:
@@ -484,7 +660,7 @@ def _video_sections(
         if settings is not None and not settings.video_keyframes_enabled:
             notes.append("画面读取已关闭（VIDEO_KEYFRAMES_ENABLED=false）。")
         elif not _ocr_usable(settings):
-            notes.append("读取视频画面上的文字需要 OCR 组件，当前环境未安装。")
+            notes.append(_video_ocr_hint(settings))
         else:
             try:
                 frame_sections = _video_frame_sections(path, settings)
