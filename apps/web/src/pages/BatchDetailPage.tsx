@@ -301,6 +301,9 @@ export function BatchDetailPage() {
   const canDeliver = batch.status === "ready" && openIssues.length === 0;
   const processing = batch.status === "processing" || batch.status === "delivering";
   const attributes = attributesFor(batch);
+  // 段落级增量：另外那部分知识是沿用的旧片段，界面要说明它们没有消失。
+  const reusedUnits = batch.reused_units ?? 0;
+  const staleUnits = batch.stale_units ?? 0;
 
   // 处理中的提示统一由任务状态驱动：真进度比「读取—清洗—检查」的静态装饰可靠。
   const processingTitle =
@@ -541,9 +544,11 @@ export function BatchDetailPage() {
               <div>
                 <div className="flex flex-col gap-2 border-b border-line py-3 sm:flex-row sm:items-center sm:justify-between">
                   <p className="text-[11px] text-muted">
-                    {batch.engine === "llm"
-                      ? "标题、摘要与主题由大模型判断，正文仍是原文切片，Agent 可据此引用原文。"
-                      : "每个片段保留来源位置，Agent 可以据此引用原文。"}
+                    {reusedUnits > 0
+                      ? `另有 ${reusedUnits} 段内容与上次一致，已直接沿用，本次没有重复处理。`
+                      : batch.engine === "llm"
+                        ? "标题、摘要与主题由大模型判断，正文仍是原文切片，Agent 可据此引用原文。"
+                        : "每个片段保留来源位置，Agent 可以据此引用原文。"}
                   </p>
                   <input
                     className="field min-h-8 w-full py-1 text-[11px] sm:w-52"
@@ -574,6 +579,14 @@ export function BatchDetailPage() {
                               <PlainBadge>
                                 {unitTypeLabels[unit.unit_type] ?? unit.unit_type}
                               </PlainBadge>
+                              {unit.status === "superseded" && (
+                                <span
+                                  className="rounded-full border border-line px-2 py-0.5 text-[10px] text-faint"
+                                  title="源文件更新后，这段内容已被新版本取代，不再导入知识库。原内容保留在这里供查阅。"
+                                >
+                                  已被取代
+                                </span>
+                              )}
                               {ocrConfidence !== null && (
                                 <span
                                   className="rounded-full border border-line px-2 py-0.5 text-[10px] text-muted"
@@ -768,14 +781,18 @@ export function BatchDetailPage() {
                             ? "success"
                             : asset.status === "needs_attention"
                               ? "warning"
-                              : "neutral"
+                              : asset.status === "unchanged"
+                                ? "neutral"
+                                : "neutral"
                         }
                       >
                         {asset.status === "processed"
                           ? "已处理"
                           : asset.status === "needs_attention"
                             ? "需检查"
-                            : "等待处理"}
+                            : asset.status === "unchanged"
+                              ? "内容未变"
+                              : "等待处理"}
                       </PlainBadge>
                     </div>
                   </div>
@@ -936,6 +953,20 @@ export function BatchDetailPage() {
                 <dt className="text-muted">处理模板</dt>
                 <dd className="text-right">{batch.template_name}</dd>
               </div>
+              {reusedUnits > 0 && (
+                <div className="flex justify-between gap-3">
+                  <dt className="text-muted">沿用片段</dt>
+                  <dd className="text-right">
+                    {reusedUnits} 段（内容未变，未重复处理）
+                  </dd>
+                </div>
+              )}
+              {staleUnits > 0 && (
+                <div className="flex justify-between gap-3">
+                  <dt className="text-muted">取代旧片段</dt>
+                  <dd className="text-right">{staleUnits} 段</dd>
+                </div>
+              )}
               <div className="flex justify-between gap-3">
                 <dt className="text-muted">处理引擎</dt>
                 <dd className="text-right">

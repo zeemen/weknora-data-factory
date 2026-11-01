@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from sqlalchemy import delete, func, select
@@ -12,6 +12,7 @@ from app.catalog import ATTRIBUTE_FIELDS, REQUIRED_ATTRIBUTE_LABELS
 from app.config import Settings, get_settings
 from app.integrations.llm import build_client
 from app.models import Batch, KnowledgeRelation, KnowledgeUnit, QualityIssue, SourceAsset, utcnow
+from app.services import paragraphs
 from app.services.classification import (
     detect_attributes,
     detect_topics,
@@ -113,6 +114,21 @@ logger = logging.getLogger(__name__)
 class ProcessingResult:
     units: int
     issues: int
+
+
+@dataclass(slots=True)
+class AssetResult:
+    """一份资料的处理结果。
+
+    `created` 是本次新生成的片段数；段落没变时它是 0，`reused` 记着直接复用
+    的旧片段 —— 两者加起来才等于这份资料对外的知识总量。
+    `superseded` 是本次被新内容取代的旧片段，它们留在原批次里不再参与交付。
+    """
+
+    created: int
+    issues: int
+    reused: list[KnowledgeUnit] = field(default_factory=list)
+    superseded: list[KnowledgeUnit] = field(default_factory=list)
 
 
 def _split_on_headings(text: str) -> list[str]:
@@ -274,13 +290,13 @@ def _open_issue(
 
 def _add_missing_classification_issues(session: Session, batch: Batch) -> None:
     fields = ATTRIBUTE_FIELDS.get(batch.purpose, [])
-    for field in fields:
-        if not field.get("required"):
+    for spec in fields:
+        if not spec.get("required"):
             continue
-        value = batch.attributes.get(field["key"])
+        value = batch.attributes.get(spec["key"])
         if value and value != "未确定":
             continue
-        label = REQUIRED_ATTRIBUTE_LABELS.get(field["key"], field["label"])
+        label = REQUIRED_ATTRIBUTE_LABELS.get(spec["key"], spec["label"])
         _open_issue(
             session,
             batch,
@@ -327,7 +343,14 @@ def _build_relations(
     batch: Batch,
     units: list[KnowledgeUnit],
     skip_pairs: set[frozenset[str]] | None = None,
+    fresh_ids: set[str] | None = None,
 ) -> None:
+    """按共享文化主题补规则关系。
+
+    `units` 里可能混着复用出来的旧片段（它们在别的批次里）。关系仍然跨越它们
+    建起来，但**要求至少一端是本次新处理的片段** —— 否则每次增量都会把上一轮
+    已经建过的同样的关系再复制一遍，批次里的关系数只增不减。
+    """
     if batch.purpose != "tourism_guide" or len(units) < 2:
         return
 
@@ -347,6 +370,9 @@ def _build_relations(
                 if source.id == target.id:
                     continue
                 if frozenset((source.id, target.id)) in skip:
+                    continue
+                if fresh_ids and not (fresh_ids & {source.id, target.id}):
+                    # 两端都不是本次变化的片段：上一轮已经建过，不再重复。
                     continue
                 key = (source.id, target.id, topic)
                 if key in created:
@@ -420,10 +446,16 @@ def _process_asset(
     batch: Batch,
     asset: SourceAsset,
     settings: Settings | None = None,
-) -> tuple[int, int]:
+) -> AssetResult:
     issue_count = 0
     path = Path(asset.stored_path)
     active = settings or get_settings()
+    # 段落级增量只对齐「数据源当前版本」的资料（详见 paragraphs.tracking_target）。
+    # 手动上传的批次和历史批次重跑都照旧整份处理，因为没有可比对的上一版。
+    target = paragraphs.tracking_target(session, batch.source_feed_id, asset)
+    index = paragraphs.load_index(session, *target) if target else {}
+    reused: list[KnowledgeUnit] = []
+    seen_fingerprints: set[str] = set()
     try:
         sections = extract_sections(path, active, hint=_asr_prompt_for(batch, active))
     except UnsupportedFileError as exc:
@@ -437,14 +469,14 @@ def _process_asset(
             title="当前无法处理该资料",
             detail=str(exc),
         )
-        return 0, 1
+        return AssetResult(created=0, issues=1)
     except EmptyDocumentError as exc:
         asset.status = "needs_attention"
         asset.error_message = str(exc)
         _add_asset_issue(
-            session, batch, asset, severity="error", title="没有识别到文字", detail=str(exc)
+            session, batch, asset, severity="error",             title="没有识别到文字", detail=str(exc)
         )
-        return 0, 1
+        return AssetResult(created=0, issues=1)
     except Exception as exc:  # noqa: BLE001
         asset.status = "needs_attention"
         asset.error_message = f"文件解析失败：{exc}"
@@ -456,7 +488,7 @@ def _process_asset(
             title="文件解析失败",
             detail=f"处理 {asset.filename} 时发生错误，文件可能损坏或受密码保护。",
         )
-        return 0, 1
+        return AssetResult(created=0, issues=1)
 
     asset_units: list[KnowledgeUnit] = []
     used_titles: set[str] = set()
@@ -503,7 +535,20 @@ def _process_asset(
         chunks = [chunk for chunk in raw_chunks if not _is_page_noise(chunk)]
         skipped_noise += len(raw_chunks) - len(chunks)
         total_chunks += len(chunks)
+        # 指纹先按全部片段算：超出上限未能处理的那些，本次既不算新增也不能判失效 ——
+        # 「没轮到它」和「它消失了」是两件事。
+        seen_fingerprints.update(paragraphs.fingerprint(chunk) for chunk in chunks)
         for chunk_index, chunk in enumerate(chunks[:MAX_UNITS_PER_ASSET], start=1):
+            # 段落级增量：内容与上次完全一致的片段直接复用旧单元。
+            # 不重建单元意味着 ID 稳定、已确认的状态不丢、大模型也不用再调一遍。
+            chunk_fingerprint = paragraphs.fingerprint(chunk)
+            prior = index.get(chunk_fingerprint)
+            if prior is not None:
+                kept = paragraphs.current_unit(session, prior)
+                if kept is not None and kept.batch_id != batch.id:
+                    prior.last_seen_at = utcnow()
+                    reused.append(kept)
+                    continue
             # 标题单独存 title，正文里不再重复标题行，避免预览和交付时出现两遍标题。
             body = _strip_headings(chunk) or chunk
             # 类型与主题仍按“标题 + 正文”判断，标题里的信号往往最强。
@@ -550,6 +595,18 @@ def _process_asset(
             session.add(unit)
             session.flush()
             asset_units.append(unit)
+            if target:
+                paragraphs.record_chunk(
+                    session,
+                    feed_id=target[0],
+                    relative_path=target[1],
+                    chunk_fingerprint=chunk_fingerprint,
+                    title=title,
+                    locator=f"{section.locator} / 片段 {chunk_index}",
+                    char_count=len(chunk),
+                    unit_id=unit.id,
+                    batch_id=batch.id,
+                )
 
             # 短内容检查只针对文字资料：识别出来的画面标题、讲解片段本来就短，
             # 按「内容过短」报警只会把待确认列表塞满噪音。识别质量另有低置信度检查。
@@ -567,7 +624,22 @@ def _process_asset(
                 )
                 issue_count += 1
 
+    # 走到这里说明抽取成功了，才谈得上「哪段消失」。抽取失败时整批段落保持原状，
+    # 否则一份临时读不出来的文件会把上次的全部知识判成失效。
+    superseded = (
+        paragraphs.supersede_unseen(session, index, seen_fingerprints) if index else []
+    )
+
     if not asset_units:
+        if reused:
+            # 内容其实没动（只改了排版、空行或行尾空格）：这不是错误，
+            # 也不能像「没生成知识单元」那样报警 —— 人看到会以为资料丢了。
+            asset.status = "unchanged"
+            asset.error_message = None
+            asset.unit_count = 0
+            return AssetResult(
+                created=0, issues=issue_count, reused=reused, superseded=superseded
+            )
         asset.status = "needs_attention"
         asset.error_message = "未生成知识单元"
         detail = (
@@ -583,7 +655,9 @@ def _process_asset(
             title="未生成知识单元",
             detail=detail,
         )
-        return 0, issue_count + 1
+        return AssetResult(
+            created=0, issues=issue_count + 1, reused=reused, superseded=superseded
+        )
 
     asset.status = "processed"
     asset.unit_count = len(asset_units)
@@ -599,7 +673,28 @@ def _process_asset(
             suggestion="将大文件拆分后重新上传，便于核对和后续更新。",
         )
         issue_count += 1
-    return len(asset_units), issue_count
+    return AssetResult(
+        created=len(asset_units), issues=issue_count, reused=reused, superseded=superseded
+    )
+
+
+def _append_incremental_note(
+    batch: Batch, reused: list[KnowledgeUnit], superseded: list[KnowledgeUnit]
+) -> None:
+    """把段落级增量做了什么写进处理记录。
+
+    界面上只显示「知识片段 3 个」，人看到会以为这份资料就三段 —— 得说明另外
+    有多少段是直接沿用的旧内容、有多少段被这次的内容取代了。
+    """
+    parts: list[str] = []
+    if reused:
+        parts.append(f"{len(reused)} 段内容与上次一致，直接沿用已有片段，未重复抽取")
+    if superseded:
+        parts.append(f"{len(superseded)} 段旧内容已被本次更新取代，保留在原批次并不再导入知识库")
+    if not parts:
+        return
+    note = "，".join(parts) + "。"
+    batch.engine_note = f"{batch.engine_note}；{note}" if batch.engine_note else note
 
 
 def _refresh_batch_counts(session: Session, batch: Batch) -> None:
@@ -715,18 +810,22 @@ def process_batch(
         session.commit()
 
         _add_missing_classification_issues(session, batch)
-        all_units: list[KnowledgeUnit] = []
+        created_units: list[KnowledgeUnit] = []
+        reused_units: list[KnowledgeUnit] = []
+        superseded_units: list[KnowledgeUnit] = []
         total = len(assets) or 1
         for index, asset in enumerate(assets, start=1):
-            _, _ = _process_asset(session, batch, asset, settings or get_settings())
+            result = _process_asset(session, batch, asset, settings or get_settings())
             session.flush()
-            all_units.extend(
+            created_units.extend(
                 session.scalars(
                     select(KnowledgeUnit)
                     .where(KnowledgeUnit.asset_id == asset.id)
                     .order_by(KnowledgeUnit.position)
                 )
             )
+            reused_units.extend(result.reused)
+            superseded_units.extend(result.superseded)
             # 逐个文件提交，让界面能按文件推进度，而不是一直停在 2%。
             report_progress(
                 session,
@@ -740,8 +839,18 @@ def process_batch(
         report_progress(session, job_id, progress=75, stage="enriching")
         session.commit()
 
-        pairs = _run_enrichment(session, batch, all_units, settings or get_settings())
-        _build_relations(session, batch, all_units, skip_pairs=pairs)
+        # 大模型只处理本次真正变化的片段：没变的段落上一轮已经确认过，没必要再调一次。
+        batch.reused_units = len(reused_units)
+        batch.stale_units = len(superseded_units)
+        pairs = _run_enrichment(session, batch, created_units, settings or get_settings())
+        _build_relations(
+            session,
+            batch,
+            [*created_units, *reused_units],
+            skip_pairs=pairs,
+            fresh_ids={unit.id for unit in created_units},
+        )
+        _append_incremental_note(batch, reused_units, superseded_units)
         _refresh_batch_counts(session, batch)
         batch.status = "pending_review" if batch.open_issues else "ready"
         batch.updated_at = utcnow()

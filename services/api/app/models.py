@@ -118,6 +118,10 @@ class Batch(Base):
     engine_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     total_assets: Mapped[int] = mapped_column(Integer, default=0)
     total_units: Mapped[int] = mapped_column(Integer, default=0)
+    # 段落级增量：本次处理复用了多少个未变化段落、取代了多少个旧段落。
+    # 没有这两列之前，改一个错别字也会把整份资料的所有片段重新生成一遍。
+    reused_units: Mapped[int] = mapped_column(Integer, default=0)
+    stale_units: Mapped[int] = mapped_column(Integer, default=0)
     total_issues: Mapped[int] = mapped_column(Integer, default=0)
     open_issues: Mapped[int] = mapped_column(Integer, default=0)
     created_by: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
@@ -145,6 +149,9 @@ class SourceAsset(Base):
     status: Mapped[str] = mapped_column(String(32), default="uploaded")
     unit_count: Mapped[int] = mapped_column(Integer, default=0)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # 数据源同步来的文件在源里的相对路径（手动上传的资料为空）。
+    # 段落级增量靠它把「这次的文件」和「上次的段落指纹」对上。
+    relative_path: Mapped[str | None] = mapped_column(String(700), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
@@ -161,6 +168,8 @@ class KnowledgeUnit(Base):
     source_locator: Mapped[str] = mapped_column(String(255))
     position: Mapped[int] = mapped_column(Integer, default=0)
     confidence: Mapped[int] = mapped_column(Integer, default=80)
+    # auto_checked：正常；superseded：源文件更新后该段落已被新版本取代。
+    # 被取代的单元保留在原批次里（人还能看到、还能追溯），但不再参与交付。
     status: Mapped[str] = mapped_column(String(32), default="auto_checked")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
@@ -294,6 +303,43 @@ class SourceFile(Base):
     first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     last_run_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+
+
+class SourceParagraph(Base):
+    """数据源文件里一个段落（知识片段）的内容指纹。
+
+    为什么按段落再记一份指纹：SourceFile 的 sha256 只能回答「文件变没变」，
+    回答不了「哪一段变了」。共享盘里的教材改一个错别字，整份重新走一遍
+    大模型抽取既费钱，也会把已经确认过的片段全部换成新的、无人复核的版本。
+
+    每行指向当前版本段落对应的那个知识单元；内容相同的段落跨版本命中同一行
+    （改回去也算命中），所以唯一键是 (feed_id, relative_path, fingerprint)。
+    """
+
+    __tablename__ = "source_paragraphs"
+    __table_args__ = (
+        UniqueConstraint("feed_id", "relative_path", "fingerprint", name="uq_source_paragraph"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    feed_id: Mapped[str] = mapped_column(ForeignKey("source_feeds.id"), index=True)
+    relative_path: Mapped[str] = mapped_column(String(700))
+    # 归一化正文的 sha256：空行、行尾空白、全半角空格的差异不算内容变化。
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    title: Mapped[str] = mapped_column(String(255))
+    locator: Mapped[str] = mapped_column(String(255))
+    char_count: Mapped[int] = mapped_column(Integer, default=0)
+    # 指向该段落当前版本的知识单元（可能在历史批次里）。
+    unit_id: Mapped[str | None] = mapped_column(
+        ForeignKey("knowledge_units.id"), nullable=True
+    )
+    batch_id: Mapped[str | None] = mapped_column(
+        ForeignKey("batches.id"), nullable=True, index=True
+    )
+    # active：仍是当前版本；superseded：已被新内容取代（保留行，改回去时还能命中）。
+    state: Mapped[str] = mapped_column(String(16), default="active")
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class SyncRun(Base):

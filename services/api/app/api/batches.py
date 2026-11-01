@@ -149,6 +149,24 @@ def _get_batch_detail(session: Session, batch: Batch) -> dict:
 
     asset_names = {asset.id: asset.filename for asset in assets}
     unit_titles = {unit.id: unit.title for unit in units}
+    # 增量批次的关系可能指向复用的旧片段（它们在更早的批次里），标题要按 ID 补齐，
+    # 否则关系卡片会显示两个空白端点，人看不出这条关系连的是谁。
+    missing_titles = {
+        unit_id
+        for relation in relations
+        for unit_id in (relation.source_unit_id, relation.target_unit_id)
+        if unit_id not in unit_titles
+    }
+    if missing_titles:
+        unit_titles.update(
+            dict(
+                session.execute(
+                    select(KnowledgeUnit.id, KnowledgeUnit.title).where(
+                        KnowledgeUnit.id.in_(missing_titles)
+                    )
+                ).all()
+            )
+        )
     severity_order = {"error": 0, "warning": 1, "info": 2}
     issues.sort(key=lambda item: (item.status != "open", severity_order.get(item.severity, 3)))
 
@@ -568,12 +586,24 @@ async def create_delivery(
     units = list(
         session.scalars(
             select(KnowledgeUnit)
-            .where(KnowledgeUnit.batch_id == batch.id)
+            .where(
+                KnowledgeUnit.batch_id == batch.id,
+                # 已被后续版本取代的旧片段不能导进去：
+                # 更新之后 Agent 检索到两份互相矛盾的答案，比没有答案更糟。
+                KnowledgeUnit.status != "superseded",
+            )
             .order_by(KnowledgeUnit.position)
         )
     )
     if not units:
-        raise HTTPException(status_code=409, detail="当前批次没有可交付的知识内容")
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "这个批次的片段都已被后续更新取代，没有可导入的内容。"
+                if batch.total_units
+                else "当前批次没有可交付的知识内容"
+            ),
+        )
 
     settings = request.app.state.settings
     adapter = WeKnoraAdapter(settings)

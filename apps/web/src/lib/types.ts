@@ -80,6 +80,10 @@ export interface BatchSummary {
   engine_note: string | null;
   total_assets: number;
   total_units: number;
+  /** 段落级增量：本次沿用了多少未变化片段。 */
+  reused_units: number;
+  /** 段落级增量：本次被新内容取代的旧片段数。 */
+  stale_units: number;
   total_issues: number;
   open_issues: number;
   error_message: string | null;

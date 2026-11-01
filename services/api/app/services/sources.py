@@ -462,6 +462,9 @@ def _attach_files(
                 size_bytes=item.size_bytes,
                 sha256=item.sha256,
                 status="uploaded",
+                # 源里的相对路径是段落级增量的比对依据：下一次这同一份文件
+                # 改了内容，要能找到它上次留下的段落指纹。
+                relative_path=item.relative_path,
             )
         )
         count += 1

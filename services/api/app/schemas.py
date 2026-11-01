@@ -63,6 +63,9 @@ class BatchSummary(BaseModel):
     engine_note: str | None = None
     total_assets: int
     total_units: int
+    # 段落级增量：本次沿用了多少未变化片段、取代了多少旧片段。
+    reused_units: int = 0
+    stale_units: int = 0
     total_issues: int
     open_issues: int
     error_message: str | None

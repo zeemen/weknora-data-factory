@@ -54,6 +54,9 @@ def batch_summary(
         "engine_note": batch.engine_note,
         "total_assets": batch.total_assets,
         "total_units": batch.total_units,
+        # 段落级增量：没有这两列之前，改一个错别字会把整份资料重新抽取一遍。
+        "reused_units": batch.reused_units or 0,
+        "stale_units": batch.stale_units or 0,
         "total_issues": batch.total_issues,
         "open_issues": batch.open_issues,
         "error_message": batch.error_message,

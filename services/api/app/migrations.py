@@ -29,6 +29,11 @@ EXPECTED_COLUMNS: dict[str, dict[str, str]] = {
         "engine_model": "VARCHAR(120)",
         "engine_note": "TEXT",
         "source_feed_id": "VARCHAR(36)",
+        "reused_units": "INTEGER DEFAULT 0",
+        "stale_units": "INTEGER DEFAULT 0",
+    },
+    "source_assets": {
+        "relative_path": "VARCHAR(700)",
     },
     "users": {
         "is_active": "%(boolean)s DEFAULT TRUE",
