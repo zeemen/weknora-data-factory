@@ -1,7 +1,7 @@
 PYTHON := .venv/bin/python
 PIP := .venv/bin/pip
 
-.PHONY: install install-api install-web install-ocr install-asr dev-api dev-web test test-api test-web lint lint-all build eval eval-report check-ocr check-asr check-unlimited-ocr
+.PHONY: install install-api install-web install-ocr install-asr dev-api dev-web test test-api test-web lint lint-all build eval eval-report check-ocr check-asr check-unlimited-ocr backup backup-docker restore up down logs api-shell
 
 install: install-api install-web
 
@@ -67,3 +67,38 @@ eval-report:
 
 build:
 	pnpm --dir apps/web build
+
+# ---- 容器部署（交给客户的那套） ----
+
+# 首次部署：准备 .env 后一条命令起来。要图片识别再加 API_EXTRAS=ocr。
+up:
+	test -f .env || cp .env.example .env
+	docker compose up -d --build
+
+down:
+	docker compose down
+
+logs:
+	docker compose logs -f --tail=100
+
+# 进容器排障：看数据卷里到底有什么、核对配置有没有被读到。
+api-shell:
+	docker compose exec api sh
+
+# ---- 备份与恢复 ----
+
+# 备份数据库与上传原件到 data/backups/（容器部署用 backup-docker）。
+backup:
+	$(PYTHON) scripts/backup.py
+
+restore:
+	@test -n "$(FILE)" || (echo "用法：make restore FILE=data/backups/zhishi-data-xxx.tar.gz" && exit 1)
+	$(PYTHON) scripts/restore.py $(FILE)
+
+# 容器部署下的备份：在容器内做在线快照，再把文件拷出来。
+# 容器里没有 .venv，直接用镜像自带的 python 跑同一个脚本。
+backup-docker:
+	docker compose exec api python /app/scripts/backup.py --out /data/backups
+	docker compose exec api sh -c 'ls -t /data/backups/*.tar.gz | head -1 | xargs -I{} cp {} /data/backups/latest.tar.gz'
+	docker compose cp api:/data/backups/latest.tar.gz ./zhishi-data-backup.tar.gz
+	@echo "已导出：./zhishi-data-backup.tar.gz"

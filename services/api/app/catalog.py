@@ -94,6 +94,7 @@ ATTRIBUTE_FIELDS: dict[str, list[dict[str, Any]]] = {
         {
             "key": "grade",
             "label": "年级",
+            "hint": "教材也常写「八年级」：初一=七年级、初二=八年级、初三=九年级",
             "options": ["初一", "初二", "初三", "高一", "高二", "高三"],
             "required": True,
         },

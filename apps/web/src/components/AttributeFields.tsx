@@ -39,6 +39,7 @@ export function AttributeInput({
         {field.label}
         {field.required && <span className="ml-1 text-danger">*</span>}
       </span>
+      {field.hint && <span className="block text-[11px] text-muted">{field.hint}</span>}
       {field.options ? (
         <select
           id={id}

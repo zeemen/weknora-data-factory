@@ -1,8 +1,15 @@
+# 不写 name 的话 compose 取目录名当项目名，中文目录会直接报错起不来。
+name: zhishi-knowledge-hub
+
 services:
   api:
     build:
       context: .
       dockerfile: services/api/Dockerfile
+      args:
+        # 需要图片识别就设 API_EXTRAS=ocr，需要语音转写设 asr，两者都要用 ocr,asr。
+        # 不设就是基础镜像：文字资料全功能，图片音视频会如实显示「当前无法处理」。
+        EXTRAS: ${API_EXTRAS:-}
     env_file:
       - .env
     environment:
@@ -13,16 +20,26 @@ services:
     ports:
       - "8000:8000"
     restart: unless-stopped
+    # healthcheck 写在镜像里，这里只等它就绪，避免 web 起来时 api 还在建表。
 
   web:
     build:
       context: .
       dockerfile: apps/web/Dockerfile
     depends_on:
-      - api
+      api:
+        condition: service_healthy
     ports:
-      - "8080:80"
+      # WeKnora 自己占 80（前端）和 8080（app），同机部署时 8080 会撞，
+      # 所以默认用 8090。客户环境没有冲突可以改回 8080。
+      - "8090:80"
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1/ || exit 1"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
 
 volumes:
   knowledge_data:

@@ -44,6 +44,7 @@ export interface PurposeOption {
 export interface AttributeField {
   key: string;
   label: string;
+  hint?: string;
   options?: string[];
   placeholder?: string;
   required: boolean;

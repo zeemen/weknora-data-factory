@@ -12,7 +12,7 @@ from app.services import processing
 
 EDUCATION_ATTRIBUTES = {
     "province": "江苏",
-    "grade": "初二",
+    "grade": "八年级",
     "subject": "数学",
     "publisher": "江苏凤凰教育出版社",
     "edition": "2025 版",
@@ -107,8 +107,8 @@ def stub_handler(request: httpx.Request) -> httpx.Response:
                 "title": f"模型标题{index}",
                 "summary": f"这是第 {index} 个片段能回答的问题。",
                 "topics": ["勾股定理", "数形结合"],
-                "entities": {"subject": "数学", "grade": "初二"},
-                "attributes": {"grade": "初二", "publisher": "苏教版"},
+                "entities": {"subject": "数学", "grade": "八年级"},
+                "attributes": {"grade": "八年级", "publisher": "苏教版"},
                 "confidence": 88,
                 "issues": (
                     [
@@ -250,6 +250,7 @@ def test_model_suggests_missing_classification(client, app, settings, monkeypatc
     suggestions = {
         issue["title"]: issue for issue in detail["issues"] if issue["code"] == "suggested_attribute"
     }
+    # 模型读出「八年级」要归一成目录值「初二」，否则建议对不上属性选项。
     assert "模型判断年级为「初二」" in suggestions
     # 苏教版要归一成「江苏凤凰教育出版社」，否则分类属性对不上教材目录。
     assert "模型判断出版社为「江苏凤凰教育出版社」" in suggestions

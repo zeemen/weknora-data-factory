@@ -89,6 +89,40 @@ make dev-web
 
 首页点击“使用示例资料”可以立即跑通上传、处理、确认和演示交付。
 
+### 用容器部署（交付给客户时用这套）
+
+本地开发用 `make dev-*`；交给客户的是容器，一条命令起来：
+
+```bash
+cp .env.example .env          # 改掉 BOOTSTRAP_* 与 DEMO_LOGIN_ENABLED
+docker compose up -d --build  # 或 make up
+```
+
+- Web 在 `http://<服务器>:8090`，API 在 `:8000`（`/docs` 有接口文档，`/health` 给探针用）。
+- 端口用 8090 而不是 8080：WeKnora 自己占 80（前端）和 8080（app），同机部署必然撞车。客户环境没有冲突就改 `<端口>:80` 的左边。
+- 数据只有一个卷 `knowledge_data`，挂到容器内 `/data`：SQLite 库、上传原件、OCR 与 ASR 缓存都在里面。换机器就是搬这个卷。
+- 默认镜像只装基础依赖：文字资料全功能，图片与音视频会如实显示「当前无法处理」。需要识别就带构建参数重建：
+
+```bash
+API_EXTRAS=ocr docker compose up -d --build      # 图片与扫描件
+API_EXTRAS=ocr,asr docker compose up -d --build  # 再加语音转写与视频抽帧
+```
+
+- `docker-compose.yml` 里写了 `name:`，因为 compose 默认拿目录名当项目名，中文目录名会直接报错起不来。
+- web 容器等 api 的健康检查通过才启动，避免前端起来时后端还在建表。
+
+**备份与恢复**（客户数据在自己机器上，试用第一天就该约定）：
+
+```bash
+make backup-docker    # 容器部署：在容器内做 SQLite 在线快照，再拷到当前目录
+make backup           # 非容器：直接备份 ./data
+make restore FILE=data/backups/zhishi-data-20261101-101500.tar.gz
+```
+
+备份只打包数据库与上传原件，不含 OCR/ASR 缓存（能重算）；恢复时当前数据会被移到 `.pre-restore-<时间>` 而不删除。
+
+客户侧的一步步操作见 [docs/trial-guide.html](./docs/trial-guide.html)（教育行业试用指南）。
+
 ### 安装图片识别（可选）
 
 图片与扫描件的识别依赖 PaddleOCR。它不在默认安装里——paddle 全家桶有几百 MB，
