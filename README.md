@@ -2,7 +2,7 @@
 
 基于腾讯 WeKnora 的 AI 知识数据加工台。产品不重复建设知识库、索引和检索能力，而是帮助普通用户把原始资料加工成结构清晰、分类准确、来源可追溯，并能导入 WeKnora 供 AI Agent 使用的知识数据。
 
-产品需求见 [AI知识数据加工台_PRD_V2.0.md](./AI知识数据加工台_PRD_V2.0.md)。
+产品需求见 [AI知识数据加工台_PRD_V2.0.md](./AI知识数据加工台_PRD_V2.0.md)，中台与 AI Agent 产品的连接架构见 [docs/agent-integration-architecture.svg](./docs/agent-integration-architecture.svg)。
 
 ## 当前里程碑
 
