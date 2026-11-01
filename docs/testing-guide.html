@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>知识库供应链中台 · 测试手册</title>
+<style>
+  :root {
+    --canvas: #f5f6f2;
+    --surface: #ffffff;
+    --line: #e2e3dd;
+    --line-soft: #edeee8;
+    --ink: #1c1e1b;
+    --muted: #6b6f68;
+    --faint: #9aa09a;
+    --brand: #206b57;
+    --brand-soft: #eef3f0;
+    --warn: #8a5a12;
+    --warn-soft: #fbf4e6;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--canvas);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    font-size: 14px;
+    line-height: 1.65;
+    letter-spacing: -0.01em;
+  }
+  .wrap { max-width: 820px; margin: 0 auto; padding: 48px 24px 96px; }
+  header { padding-bottom: 28px; border-bottom: 1px solid var(--line); }
+  .eyebrow { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint); margin: 0 0 10px; }
+  h1 { font-size: 24px; font-weight: 600; margin: 0 0 10px; letter-spacing: -0.02em; }
+  .lede { color: var(--muted); margin: 0; max-width: 62ch; }
+  h2 {
+    font-size: 15px; font-weight: 600; margin: 44px 0 4px;
+    padding-top: 22px; border-top: 1px solid var(--line-soft);
+  }
+  h2 .n { display: inline-block; min-width: 20px; color: var(--faint); margin-right: 8px; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .sub { color: var(--muted); font-size: 13px; margin: 0 0 18px; }
+  p { margin: 0 0 12px; }
+  ul, ol { margin: 0 0 12px; padding-left: 20px; }
+  li { margin-bottom: 6px; }
+  .card { background: var(--surface); border: 1px solid var(--line); padding: 16px 18px; }
+  .stack .card { margin-bottom: -1px; }
+  .stack .card:first-child { border-radius: 8px 8px 0 0; }
+  .stack .card:last-child { border-radius: 0 0 8px 8px; margin-bottom: 12px; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+  code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12.5px; background: var(--brand-soft); color: var(--brand);
+    padding: 1px 5px; border-radius: 4px;
+  }
+  pre { margin: 8px 0 0; padding: 12px 14px; overflow-x: auto; background: var(--canvas); border: 1px solid var(--line-soft); border-radius: 6px; font-size: 12.5px; line-height: 1.7; }
+  pre code { background: none; color: var(--ink); padding: 0; }
+  .step { display: flex; gap: 12px; }
+  .i {
+    flex: 0 0 22px; height: 22px; border-radius: 50%; background: var(--brand-soft); color: var(--brand);
+    font-size: 11.5px; font-weight: 600; display: grid; place-items: center; margin-top: 3px;
+  }
+  .b { flex: 1; min-width: 0; }
+  .b > :last-child { margin-bottom: 0; }
+  .expect { margin-top: 8px; padding: 8px 12px; border-left: 2px solid var(--brand); background: var(--brand-soft); border-radius: 0 6px 6px 0; font-size: 13px; color: #2c4f42; }
+  .note { margin-top: 8px; padding: 8px 12px; border-left: 2px solid var(--warn); background: var(--warn-soft); border-radius: 0 6px 6px 0; font-size: 13px; color: var(--warn); }
+  table { width: 100%; border-collapse: collapse; margin: 0 0 12px; font-size: 13px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
+  th { font-weight: 600; color: var(--muted); font-size: 12px; }
+  tr:last-child td { border-bottom: none; }
+  .tag { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); background: var(--surface); }
+  .tag.on { border-color: var(--brand); color: var(--brand); background: var(--brand-soft); }
+  a { color: var(--brand); text-decoration: none; border-bottom: 1px solid rgba(32,107,87,.3); }
+  footer { margin-top: 48px; padding-top: 20px; border-top: 1px solid var(--line); color: var(--faint); font-size: 12px; }
+  @media (max-width: 640px) { .wrap { padding: 32px 16px 64px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <p class="eyebrow">WeKnora Data Factory · 内部测试</p>
+  <h1>知识库供应链中台测试手册</h1>
+  <p class="lede">照着走一遍，覆盖「上传 → AI 处理 → 检查确认 → 导入知识库」的完整闭环，外加本轮新增的段落级增量。每条都写了预期结果，看到不一样的地方就是要反馈的问题。</p>
+</header>
+
+<h2><span class="n">0</span>开始之前</h2>
+<p class="sub">环境已经在跑，通常直接打开就能用。</p>
+<div class="stack">
+  <div class="card">
+    <table>
+      <tr><th style="width:24%">前端</th><td><a href="http://localhost:5173/">http://localhost:5173/</a></td></tr>
+      <tr><th>后端 API</th><td><a href="http://127.0.0.1:8000/api/v1/meta/capabilities">http://127.0.0.1:8000/api/v1</a></td></tr>
+      <tr><th>管理员账号</th><td class="mono">admin@zhishi.local / zhishi-2026</td></tr>
+      <tr><th>演示账号</th><td class="mono">demo@zhishi.local</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <p>万一服务停了，在项目根目录重开：</p>
+    <pre><code>make dev-api    # 后端，端口 8000
+make dev-web    # 前端，端口 5173</code></pre>
+    <p style="margin-top:12px">当前能力状态：<span class="tag on">OCR 可用</span> <span class="tag on">语音转写可用</span> <span class="tag on">视频关键帧可用</span> <span class="tag">大模型未启用，走规则抽取</span></p>
+  </div>
+  <div class="card">
+    <p>测试素材已放在 <code>docs/testdata/</code>，直接上传即可：</p>
+    <ul>
+      <li><b>八年级数学·二次函数.md</b> — 教材讲稿 6 段，测切分与学科分类</li>
+      <li><b>南博·竹林七贤砖画讲解词.md</b> — 文旅讲解词 6 段，测关联网络</li>
+      <li><b>短句笔记·会触发待确认.txt</b> — 故意只有两句话，用来触发待确认流程</li>
+    </ul>
+  </div>
+</div>
+
+<h2><span class="n">A</span>主链路：把一份资料变成可交付的知识</h2>
+<p class="sub">建议先跑这条，约 10 分钟。这是产品的核心叙事。</p>
+<div class="stack">
+  <div class="card">
+    <div class="step"><div class="i">1</div><div class="b">
+      <p><b>首页先划分知识归属。</b>选「行业知识 / 产业知识 / 企业知识」，再选所属行业与产业环节，资料用途选「中学提分辅导」。</p>
+      <div class="expect"><b>预期：</b>选完用途后属性区自动出现「适用省份 / 年级 / 学科 / 出版社 / 教材版本」五项且必填。这五项决定后面所有分类与权限，是整个产品的地基。</div>
+    </div></div>
+  </div>
+  <div class="card">
+    <div class="step"><div class="i">2</div><div class="b">
+      <p><b>上传资料。</b>把前两份 md 一起拖进去。第三份短句笔记先别放，留给第 5 步。</p>
+      <div class="expect"><b>预期：</b>上传后资料自动继承第 1 步的属性，不再重复询问。</div>
+    </div></div>
+  </div>
+  <div class="card">
+    <div class="step"><div class="i">3</div><div class="b">
+      <p><b>点「开始 AI 处理」。</b></p>
+      <div class="expect"><b>预期：</b>出现真实进度条并按阶段推进（读取 → 清洗 → 检查），不是装饰动画。处理完进入批次详情，每份资料标注「已处理」。</div>
+    </div></div>
+  </div>
+  <div class="card">
+    <div class="step"><div class="i">4</div><div class="b">
+      <p><b>切到「知识内容」标签逐段检查。</b>重点看三件事：标题是否取自原文、每个片段是否有来源位置、正文有没有被改写。</p>
+      <div class="expect"><b>预期：</b>标题与摘要可以润色，但<b>正文必须能逐句在原文中找到</b>。如果发现正文被改写、扩写、出现原文没有的话，这是要修的问题——产品承诺「正文永不改写」。</div>
+    </div></div>
+  </div>
+  <div class="card">
+    <div class="step"><div class="i">5</div><div class="b">
+      <p><b>回首页，用短句笔记单独建第二个批次</b>并处理。</p>
+      <div class="expect"><b>预期：</b>「待确认」标签出现非空计数，列出「内容过短」这类问题，批次状态停在待检查而非直接可交付。</div>
+      <div class="note">这一步验的是质量闸门：有未处理问题的批次，主按钮应变灰并显示「请先处理待确认项」。</div>
+    </div></div>
+  </div>
+  <div class="card">
+    <div class="step"><div class="i">6</div><div class="b">
+      <p><b>处理完待确认项，点「确认并导入 WeKnora」。</b></p>
+      <div class="expect"><b>预期：</b>状态变为「已导入知识库」，「交付记录」标签新增一条。开发环境是 Mock 模式，不写真实知识库，会明确标「演示交付」。</div>
+    </div></div>
+  </div>
+</div>
+
+<h2><span class="n">B</span>段落级增量：改一段，是不是只处理一段</h2>
+<p class="sub">本轮新做的能力。它决定「每周更新」在真实教材上到底省不省钱。</p>
+<div class="stack">
+  <div class="card">
+    <div class="step"><div class="i">1</div><div class="b">
+      <p><b>跑一键脚本。</b>另开终端，在项目根目录执行：</p>
+      <pre><code>make demo-incremental</code></pre>
+      <p>它会自动建数据源并同步三轮：全量 → 只改《勾股定理》的一个段落 → 什么都不改。刚才实测的输出是：</p>
+      <pre><code>第 1 轮 · 三份新稿，全量处理
+  同步结果：新增 3 份，修改 0 份
+  全量             单元 10  沿用  0  新处理  0
+
+第 2 轮 · 只改《勾股定理》的「典型例题」一段
+  同步结果：新增 0 份，修改 1 份
+  增量             单元  1  沿用  3  新处理  1
+
+第 3 轮 · 什么都不改
+  同步结果：新增 0 份，修改 0 份，未变 3 份</code></pre>
+      <div class="note">第 3 轮必须是「未变 3 份」且<b>不产生新批次</b>。如果它报「新增」或反复冒出新批次，说明周期同步在空转，这是 bug。</div>
+    </div></div>
+  </div>
+  <div class="card">
+    <div class="step"><div class="i">2</div><div class="b">
+      <p><b>到界面核对。</b>打开 <code>/sources</code> 看同步记录，再打开脚本最后打印的两个批次链接。</p>
+      <div class="expect"><b>预期：</b>增量批次侧栏写「沿用片段 3 段 / 取代旧片段 1 段」，片段列表里只有新处理的那一段。回到全量批次，被改的那一段带「已被取代」徽章，其余 9 段保持不变。</div>
+    </div></div>
+  </div>
+  <div class="card">
+    <div class="step"><div class="i">3</div><div class="b">
+      <p><b>自己改着玩。</b>演示目录在 <code>/tmp/inc-lab</code>，改完到数据源页点「立即同步」。</p>
+      <div class="expect"><b>预期：</b>改一段只处理一段。只加回车、改标点这类纯排版变化应判「未变」，不该产生新批次。删掉一份文件应只在第一次同步时报「移除 1 份」，之后不再重复上报。</div>
+    </div></div>
+  </div>
+</div>
+
+<h2><span class="n">C</span>权限与协作</h2>
+<p class="sub">验「谁加工、谁放行」有没有真的在接口层分开。</p>
+<div class="stack">
+  <div class="card">
+    <p>用不同角色账号登录，做同一件事，看按钮状态是否不同：</p>
+    <table>
+      <tr><th style="width:22%">角色</th><th style="width:39%">能做什么</th><th>不能做什么</th></tr>
+      <tr><td><b>owner</b> 管理员</td><td>全部</td><td>—</td></tr>
+      <tr><td><b>editor</b> 编辑</td><td>上传、发起处理、处理待确认项</td><td>导入知识库</td></tr>
+      <tr><td><b>reviewer</b> 审核</td><td>检查、确认、导入</td><td>上传与发起处理</td></tr>
+      <tr><td><b>viewer</b> 只读</td><td>查看</td><td>一切写操作</td></tr>
+    </table>
+    <div class="expect"><b>预期：</b>没权限时按钮变灰，并且<b>旁边直接写明缺什么权限</b>，而不是点了才弹报错。</div>
+  </div>
+  <div class="card">
+    <p><b>邀请与停用：</b>在 <code>/members</code> 生成邀请链接，换浏览器打开设密码即可加入；停用成员会让他立刻失效。</p>
+    <div class="expect"><b>预期：</b>最后一个管理员不可被降级或移除；成员只能停用，不物理删除（要留审计痕迹）。</div>
+  </div>
+</div>
+
+<h2><span class="n">D</span>多模态：图片、扫描件、音视频</h2>
+<p class="sub">依赖已装好，但耗时较长，建议放到第二轮。</p>
+<div class="stack">
+  <div class="card">
+    <p><b>图片与扫描件：</b>上传一张带文字的截图或 PDF 翻拍页。</p>
+    <div class="expect"><b>预期：</b>片段来源标注「图片识别」，带置信度。拿两张三四行字的图对比一次，重点看有没有「口」「曰」这类形近字错误。</div>
+    <div class="note">已知限制：数学上下标会丢失、行尾标点偶发丢失、没有表格结构与版面还原。这些是当前的 PaddleOCR 基线能力，不必报 bug。</div>
+  </div>
+  <div class="card">
+    <p><b>音视频：</b>上传一段讲解视频。</p>
+    <div class="expect"><b>预期：</b>每个片段来源带时间轴（如「音频 00:12–01:35」「视频画面 00:06」），标题取第一句。系统<b>先读画面、再用画面里的词纠正语音</b>，这是故意的顺序——中文同音字（缠枝莲纹 / 缠织莲文）靠它才不出错。</div>
+    <div class="note">已知限制：没有说话人分离，多人对话分不清谁在说；单份音频上限 90 分钟。</div>
+  </div>
+</div>
+
+<h2><span class="n">E</span>已知限制，看到别当成 bug</h2>
+<div class="stack">
+  <div class="card">
+    <table>
+      <tr><th style="width:26%">现象</th><th>说明</th></tr>
+      <tr><td>大模型未启用</td><td>没配 LLM，走纯规则抽取。摘要与关联判断较弱，主题只能来自朝代与文化词表</td></tr>
+      <tr><td>交付是「演示交付」</td><td>开发环境 Mock，不写真实 WeKnora</td></tr>
+      <tr><td>综述段被判成展品</td><td>「讲一类文物」和「讲一件文物」规则分不清，要大模型才能解决</td></tr>
+      <tr><td>通用用途没有类型体系</td><td>用途选「通用」时不做类型判断与关系发现</td></tr>
+      <tr><td>资料消失需人工下架</td><td>同步只标 missing 并上报一次，是否真的下架由人决定</td></tr>
+      <tr><td>没有删除批次的功能</td><td>开发库里会一直累积历史批次</td></tr>
+      <tr><td>缺少 FFmpeg 也不是问题</td><td>音视频解码用 PyAV，不需要系统 ffmpeg</td></tr>
+    </table>
+  </div>
+</div>
+
+<h2><span class="n">F</span>反馈怎么提最有价值</h2>
+<div class="stack">
+  <div class="card">
+    <p>按这个顺序给我信息，我能直接定位，不用再问第二轮：</p>
+    <ol>
+      <li><b>在哪一步</b>（哪个页面 / 哪条命令）</li>
+      <li><b>你做了什么</b>（传了什么文件、点了哪个按钮）</li>
+      <li><b>你看到什么</b>（贴原文文案或截图）</li>
+      <li><b>你以为应该是什么</b></li>
+    </ol>
+    <p style="margin-bottom:0">如果能附上批次 ID 就更好了，在批次详情页 URL 里：<code>/batches/这里那一串</code>。</p>
+  </div>
+</div>
+
+<footer>命令备忘：<code>make test</code> 全量测试 · <code>make lint-all</code> 静态检查 · <code>make build</code> 前端构建 · <code>make eval</code> 抽取质量评估 · <code>make check-ocr</code> / <code>make check-asr</code> 真实引擎自检</footer>
+
+</div>
+</body>
+</html>

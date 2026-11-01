@@ -1,7 +1,7 @@
 PYTHON := .venv/bin/python
 PIP := .venv/bin/pip
 
-.PHONY: install install-api install-web install-ocr install-asr dev-api dev-web test test-api test-web lint lint-all build eval eval-report check-ocr check-asr
+.PHONY: install install-api install-web install-ocr install-asr dev-api dev-web test test-api test-web lint lint-all build eval eval-report check-ocr check-asr check-unlimited-ocr
 
 install: install-api install-web
 
@@ -24,6 +24,16 @@ check-ocr:
 # 用真实 Whisper 转写一段合成语音和合成视频，确认音视频链路可用。
 check-asr:
 	$(PYTHON) scripts/check_asr.py
+
+# 真实调一次百度 Unlimited-OCR（会消耗免费额度里的 1 页），确认凭据与链路可用。
+# 需要先在 .env 里填 BAIDU_OCR_API_KEY / BAIDU_OCR_SECRET_KEY。
+check-unlimited-ocr:
+	$(PYTHON) scripts/check_unlimited_ocr.py
+
+# 段落级增量演示：同一批资料改一段再同步，看有多少内容是直接沿用的。
+# 需要先在另一个终端跑着 make dev-api。
+demo-incremental:
+	$(PYTHON) scripts/demo_incremental.py
 
 install-web:
 	pnpm --dir apps/web install
