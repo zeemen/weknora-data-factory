@@ -56,7 +56,7 @@ class Settings(BaseSettings):
     ocr_lang: str = "ch"
     # 识别引擎：auto 优先用已配置的云端 Unlimited-OCR，不可用再退回本地 PaddleOCR；
     # paddle 只用本地；unlimited 只用云端（配置缺失时如实报错，不偷偷换引擎）。
-    # 云端引擎能还原公式与表格、跨页合并段落，代价是数据出内网且按页计费。
+    # 云端引擎能还原公式与表格、跨页合并段落，代价是数据出内网、按页计费（当前限时免费）。
     ocr_engine: str = "auto"
     # 百度智能云「文档解析（Unlimited-OCR）」凭据。两个都为空时视为未配置，
     # 能力接口如实报告「未配置云端识别」，绝不假装可用。
