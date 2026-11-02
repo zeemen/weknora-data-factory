@@ -19,6 +19,8 @@ interface AuthContextValue {
   register: (payload: RegisterPayload) => Promise<void>;
   demoLogin: () => Promise<void>;
   acceptInvite: (token: string, payload: { name?: string; password: string }) => Promise<void>;
+  /** 切换 Agent 产品线：不重新登录，只换当前所处的知识库。 */
+  switchWorkspace: (workspaceId: string) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -83,14 +85,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const switchWorkspace = useCallback(async (workspaceId: string) => {
+    setAccount(await api.switchWorkspace(workspaceId));
+  }, []);
+
   const can = useCallback(
     (permission: Permission) => Boolean(account?.permissions.includes(permission)),
     [account],
   );
 
   const value = useMemo(
-    () => ({ account, ready, can, login, register, demoLogin, acceptInvite, logout }),
-    [account, ready, can, login, register, demoLogin, acceptInvite, logout],
+    () => ({
+      account,
+      ready,
+      can,
+      login,
+      register,
+      demoLogin,
+      acceptInvite,
+      switchWorkspace,
+      logout,
+    }),
+    [account, ready, can, login, register, demoLogin, acceptInvite, switchWorkspace, logout],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

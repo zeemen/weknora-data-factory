@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import auth, batches, integrations, members, meta, sources
+from app.api import auth, batches, integrations, members, meta, sources, workspaces
 from app.config import Settings, get_settings
 from app.db import Base, build_engine, build_session_factory
 from app.migrations import upgrade_schema
@@ -60,6 +60,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
 
     app.include_router(auth.router, prefix=app_settings.api_prefix)
+    app.include_router(workspaces.router, prefix=app_settings.api_prefix)
     app.include_router(members.router, prefix=app_settings.api_prefix)
     app.include_router(meta.router, prefix=app_settings.api_prefix)
     app.include_router(batches.router, prefix=app_settings.api_prefix)

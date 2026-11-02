@@ -363,20 +363,63 @@ export interface Account {
   id: string;
   email: string;
   name: string;
+  /** 当前所处 Agent 产品线上的角色，不是账号的固有属性。 */
   role: Role;
   role_label: string;
   is_demo: boolean;
+  /** 平台运营方：可开通 Agent 产品线、跨线盘点。 */
+  is_platform_admin: boolean;
 }
 
 export interface Workspace {
   id: string;
   name: string;
   slug: string;
+  description?: string;
+}
+
+/** 切换器里的一项：我在这条 Agent 产品线上是什么身份。 */
+export interface WorkspaceSummary {
+  id: string;
+  name: string;
+  slug: string;
+  description: string;
+  role: Role;
+  role_label: string;
+  is_member: boolean;
+  is_current: boolean;
+}
+
+/** 产品线盘点用：一条 Agent 产品线的规模。 */
+export interface WorkspaceDetail {
+  id: string;
+  name: string;
+  slug: string;
+  description: string;
+  is_active: boolean;
+  member_count: number;
+  batch_count: number;
+  unit_count: number;
+  open_issues: number;
+  owners: string[];
+  last_delivery_at: string | null;
+  created_at: string;
+  role: Role;
+  role_label: string;
+}
+
+export interface WorkspaceCreated {
+  workspace: WorkspaceDetail;
+  owner_invite_path: string | null;
+  owner_email: string | null;
+  message: string;
 }
 
 export interface AuthState {
   user: Account;
   workspace: Workspace;
+  /** 我能进的 Agent 产品线，供切换器渲染。 */
+  workspaces: WorkspaceSummary[];
   permissions: Permission[];
   demo_login_enabled: boolean;
 }
@@ -390,6 +433,9 @@ export interface Member {
   is_active: boolean;
   is_demo: boolean;
   is_self: boolean;
+  is_platform_admin: boolean;
+  /** 本条产品线之外还属于几条线：移除前要知道会不会断掉别的线。 */
+  other_workspaces: number;
   last_login_at: string | null;
   created_at: string;
 }
@@ -402,6 +448,8 @@ export interface Invitation {
   status: "pending" | "accepted" | "revoked" | "expired";
   invite_path: string | null;
   invited_by_name: string | null;
+  /** 对方已有账号：链接只用来加入产品线，不需要重新设密码。 */
+  existing_account: boolean;
   expires_at: string;
   created_at: string;
 }
@@ -412,6 +460,7 @@ export interface InvitationPreview {
   role: Role;
   role_label: string;
   invited_by_name: string | null;
+  existing_account: boolean;
 }
 
 export interface RoleOption {

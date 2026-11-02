@@ -9,7 +9,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import Settings
-from app.models import AuthSession, Batch, User, Workspace, utcnow
+from app.models import AuthSession, Batch, Membership, User, Workspace, utcnow
 from app.security import (
     generate_token,
     hash_password,
@@ -20,6 +20,7 @@ from app.security import (
     verify_password,
 )
 from app.services.seeding import seed_demo_workspace
+from app.services.tenancy import ensure_membership, mirror_primary
 
 DEMO_EMAIL = "demo@zhishi.local"
 DEMO_PASSWORD = "zhishi-demo-2026"
@@ -52,6 +53,7 @@ def _create_user(
     password: str,
     role: str,
     is_demo: bool = False,
+    is_platform_admin: bool = False,
 ) -> User:
     salt, digest = hash_password(password)
     user = User(
@@ -62,9 +64,14 @@ def _create_user(
         password_salt=salt,
         password_hash=digest,
         is_demo=is_demo,
+        is_platform_admin=is_platform_admin,
     )
     session.add(user)
     session.flush()
+    # 账号一建出来就在某条产品线上：没有成员资格的人登进来会是一片空白。
+    ensure_membership(
+        session, workspace_id=workspace_id, user_id=user.id, role=role
+    )
     return user
 
 
@@ -105,11 +112,19 @@ def authenticate(session: Session, email: str, password: str) -> User | None:
     return user
 
 
-def issue_session(session: Session, user: User, ttl_hours: int) -> str:
+def issue_session(
+    session: Session, user: User, ttl_hours: int, workspace_id: str | None = None
+) -> str:
+    """签发会话，并记住这次站在哪条产品线上。
+
+    不记的话，多线账号每次打开页面都会掉回最早加入的那条线 ——
+    人明明在旅伴线干活，刷新一下就跳回教育线，很容易在错的地方建批次。
+    """
     token = generate_token()
     session.add(
         AuthSession(
             user_id=user.id,
+            workspace_id=workspace_id,
             token_hash=hash_token(token),
             expires_at=utcnow() + timedelta(hours=ttl_hours),
         )
@@ -119,6 +134,12 @@ def issue_session(session: Session, user: User, ttl_hours: int) -> str:
 
 
 def resolve_session(session: Session, token: str) -> User | None:
+    record = resolve_session_record(session, token)
+    return session.get(User, record.user_id) if record else None
+
+
+def resolve_session_record(session: Session, token: str) -> AuthSession | None:
+    """登录记录本身也要用：它记着这次会话站在哪条产品线上。"""
     if not token:
         return None
     record = session.scalar(
@@ -130,7 +151,7 @@ def resolve_session(session: Session, token: str) -> User | None:
         session.delete(record)
         session.commit()
         return None
-    return session.get(User, record.user_id)
+    return record
 
 
 def revoke_session(session: Session, token: str) -> None:
@@ -170,7 +191,13 @@ def bootstrap(session_factory: sessionmaker, settings: Settings) -> Workspace:
                 name=settings.bootstrap_user_name,
                 password=settings.bootstrap_password,
                 role="owner",
+                # 装机账号就是平台运营方：负责开通各条 Agent 产品线。
+                is_platform_admin=True,
             )
+        else:
+            owner = session.scalar(select(User).where(User.email == owner_email))
+            if owner is not None and not owner.is_platform_admin:
+                owner.is_platform_admin = True
 
         if settings.demo_login_enabled:
             demo_workspace = session.scalar(select(Workspace).where(Workspace.slug == "demo-lab"))
@@ -211,6 +238,22 @@ def bootstrap(session_factory: sessionmaker, settings: Settings) -> Workspace:
         session.execute(
             update(Batch).where(Batch.workspace_id.is_(None)).values(workspace_id=workspace.id)
         )
+
+        # 老库里的账号是「一个账号一个工作区」，这里补出对应的成员资格行。
+        # 不补的话升级后所有人都会看到「不属于任何产品线」，登录即空白。
+        known = set(session.scalars(select(Membership.user_id)))
+        for legacy in session.scalars(select(User).where(User.id.notin_(known))):
+            if not legacy.workspace_id:
+                continue
+            ensure_membership(
+                session,
+                workspace_id=legacy.workspace_id,
+                user_id=legacy.id,
+                role=legacy.role or "viewer",
+                activate=legacy.is_active,
+            )
+            mirror_primary(session, legacy)
+
         session.commit()
         session.refresh(workspace)
 

@@ -7,11 +7,17 @@ from app.models import User
 from app.services.accounts import issue_session, purge_expired_sessions, revoke_session
 
 
-def start_session(request: Request, response: Response, session: Session, user: User) -> None:
+def start_session(
+    request: Request,
+    response: Response,
+    session: Session,
+    user: User,
+    workspace_id: str | None = None,
+) -> None:
     """登录成功的统一收口：清理过期会话、签发令牌、写 HttpOnly Cookie。"""
     settings = request.app.state.settings
     purge_expired_sessions(session)
-    token = issue_session(session, user, settings.session_ttl_hours)
+    token = issue_session(session, user, settings.session_ttl_hours, workspace_id)
     response.set_cookie(
         key=settings.session_cookie_name,
         value=token,

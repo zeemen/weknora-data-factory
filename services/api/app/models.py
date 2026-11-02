@@ -29,17 +29,38 @@ def utcnow() -> datetime:
 
 
 class Workspace(Base):
-    """租户边界：一个工作区内的资料、知识单元、交付记录彼此隔离。"""
+    """租户边界，同时就是一个 Agent 产品线的知识库。
+
+    旅伴 Agent 和教育 Agent 各占一个工作区：两条业务线的资料、知识单元、
+    交付记录彼此不可见，成员也各自独立。工作区之间不做继承，避免"顺手看到
+    别人家资料"这种最难查的串线。
+    """
 
     __tablename__ = "workspaces"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     name: Mapped[str] = mapped_column(String(120))
     slug: Mapped[str] = mapped_column(String(64), unique=True)
+    # 面向人的一句话说明：这条产品线供哪个 Agent 用、资料范围是什么。
+    # 数据团队交接时，光看名字「教育」分不清是题库还是教案。
+    description: Mapped[str] = mapped_column(Text, default="")
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # 不开外键：workspaces 与 users 互相引用会形成建表环，
+    # 这里的「谁开通的」只是留痕，不需要级联约束。
+    created_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class User(Base):
+    """一个人只有一个账号，可以同时属于多条 Agent 产品线。
+
+    同一批审核专家往往同时支持旅伴和教育两条线，如果账号绑死在一个工作区，
+    就得给同一个人开两个邮箱两套密码 —— 既难管，审计也会分裂成两个"他"。
+
+    ``workspace_id`` / ``role`` 保留为主归属的镜像字段：仅供旧查询与展示使用，
+    权限判定一律读 ``Membership``，不要在这两个字段上加新逻辑。
+    """
+
     __tablename__ = "users"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
@@ -50,11 +71,35 @@ class User(Base):
     password_salt: Mapped[str] = mapped_column(String(64))
     password_hash: Mapped[str] = mapped_column(String(128))
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
+    # 平台运营方：负责开通与关停 Agent 产品线、查看全局规模，
+    # 不参与具体资料的加工审核（虽然进入某条线时按管理员处理，便于排障）。
+    is_platform_admin: Mapped[bool] = mapped_column(Boolean, default=False)
     # 移除成员用停用而非删除：知识单元上的归属和审计痕迹要留下。
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     last_login_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Membership(Base):
+    """某人在某条 Agent 产品线里的身份。
+
+    「谁加工、谁放行」是线内治理，所以角色挂在这里而不是账号上：
+    同一个人可以是教育线的审核、旅伴线的只读，两条线的判断互不影响。
+    """
+
+    __tablename__ = "memberships"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "user_id", name="uq_membership"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    role: Mapped[str] = mapped_column(String(24), default="viewer")
+    # 退出某条线时只置 false：历史批次上的 created_by 仍然要指得回人。
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
@@ -71,6 +116,11 @@ class Invitation(Base):
     workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
     email: Mapped[str] = mapped_column(String(190), index=True)
     role: Mapped[str] = mapped_column(String(24))
+    # 被邀请人已有账号时直指该账号：接受时不再走"设密码建账号"，
+    # 而是登录后加入产品线，避免同一个人被要求注册第二遍。
+    user_id: Mapped[str | None] = mapped_column(
+        ForeignKey("users.id"), nullable=True, index=True
+    )
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     invited_by: Mapped[str | None] = mapped_column(
         ForeignKey("users.id"), nullable=True
@@ -84,12 +134,18 @@ class Invitation(Base):
 
 
 class AuthSession(Base):
-    """登录会话只保存令牌摘要，令牌本身只在客户端。"""
+    """登录会话只保存令牌摘要，令牌本身只在客户端。
+
+    ``workspace_id`` 是这次会话当前站在哪条 Agent 产品线上。切换产品线
+    只改这一列，不重新登录 —— 切一次就得重新输密码，人很快就会开始用
+    同一个浏览器标签混着看两条线。
+    """
 
     __tablename__ = "auth_sessions"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    workspace_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

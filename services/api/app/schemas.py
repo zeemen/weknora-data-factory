@@ -399,19 +399,80 @@ class UserResponse(BaseModel):
     role: str
     role_label: str
     is_demo: bool
+    # 平台运营方：可开通 Agent 产品线、跨线盘点，不参与具体资料加工。
+    is_platform_admin: bool = False
 
 
 class WorkspaceResponse(BaseModel):
     id: str
     name: str
     slug: str
+    description: str = ""
+
+
+class WorkspaceSummary(BaseModel):
+    """切换器里的一项：我在这条产品线上是什么身份。"""
+
+    id: str
+    name: str
+    slug: str
+    description: str = ""
+    role: str
+    role_label: str
+    is_member: bool = True
+    is_current: bool = False
 
 
 class AuthResponse(BaseModel):
     user: UserResponse
     workspace: WorkspaceResponse
+    workspaces: list[WorkspaceSummary] = Field(default_factory=list)
     permissions: list[str]
     demo_login_enabled: bool
+
+
+class WorkspaceSwitchRequest(BaseModel):
+    workspace_id: str = Field(min_length=1, max_length=36)
+
+
+class WorkspaceCreate(BaseModel):
+    """开通一条 Agent 产品线：一个 Agent 产品对应一个知识库工作区。"""
+
+    name: str = Field(min_length=2, max_length=120)
+    description: str = Field(default="", max_length=1000)
+    # 首位负责人：邮箱未注册时自动生成邀请链接，由平台转交。
+    owner_email: str | None = Field(default=None, max_length=190)
+    owner_name: str | None = Field(default=None, max_length=80)
+
+
+class WorkspaceUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=120)
+    description: str | None = Field(default=None, max_length=1000)
+
+
+class WorkspaceDetail(BaseModel):
+    id: str
+    name: str
+    slug: str
+    description: str
+    is_active: bool
+    member_count: int
+    batch_count: int
+    unit_count: int
+    open_issues: int
+    owners: list[str] = Field(default_factory=list)
+    last_delivery_at: datetime | None = None
+    created_at: datetime
+    # 我在本条产品线上的角色（平台管理员看别家产品线时按管理员展示）。
+    role: str = "viewer"
+    role_label: str = "只读"
+
+
+class WorkspaceCreated(BaseModel):
+    workspace: WorkspaceDetail
+    owner_invite_path: str | None = None
+    owner_email: str | None = None
+    message: str
 
 
 class MemberResponse(BaseModel):
@@ -423,6 +484,9 @@ class MemberResponse(BaseModel):
     is_active: bool
     is_demo: bool
     is_self: bool
+    is_platform_admin: bool = False
+    # 这条产品线之外还属于几条线：移除他之前要能看出来会不会顺手断掉别的线。
+    other_workspaces: int = 0
     last_login_at: datetime | None
     created_at: datetime
 
@@ -444,6 +508,8 @@ class InvitationResponse(BaseModel):
     status: str
     invite_path: str | None = None
     invited_by_name: str | None = None
+    # 对方已有账号：链接只用来加入产品线，不让其再设一次密码。
+    existing_account: bool = False
     expires_at: datetime
     created_at: datetime
 
@@ -454,11 +520,13 @@ class InvitationPreview(BaseModel):
     role: str
     role_label: str
     invited_by_name: str | None = None
+    # 已有账号的人不该被要求再注册一遍：前端据此换成「登录后加入」。
+    existing_account: bool = False
 
 
 class AcceptInvitationRequest(BaseModel):
     name: str | None = Field(default=None, max_length=80)
-    password: str = Field(min_length=8, max_length=128)
+    password: str = Field(default="", max_length=128)
 
 
 class RoleOption(BaseModel):

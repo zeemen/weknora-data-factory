@@ -24,6 +24,8 @@ import type {
   UnitList,
   UploadResult,
   WeKnoraStatus,
+  WorkspaceCreated,
+  WorkspaceDetail,
 } from "./types";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || "/api/v1";
@@ -178,6 +180,22 @@ export const api = {
   getWeKnoraStatus: () => request<WeKnoraStatus>("/integrations/weknora/status"),
 
   listMembers: () => request<Member[]>("/members"),
+
+  listWorkspaces: () => request<WorkspaceDetail[]>("/workspaces"),
+
+  openWorkspace: (payload: {
+    name: string;
+    description?: string;
+    owner_email?: string | null;
+  }) => request<WorkspaceCreated>("/workspaces", jsonInit("POST", payload)),
+
+  updateWorkspace: (workspaceId: string, payload: { name?: string; description?: string }) =>
+    request<WorkspaceDetail>(`/workspaces/${workspaceId}`, jsonInit("PATCH", payload)),
+
+  platformOverview: () => request<WorkspaceDetail[]>("/platform/overview"),
+
+  switchWorkspace: (workspaceId: string) =>
+    request<AuthState>("/auth/workspace", jsonInit("POST", { workspace_id: workspaceId })),
 
   listRoles: () => request<RoleOption[]>("/members/roles"),
 

@@ -37,6 +37,18 @@ EXPECTED_COLUMNS: dict[str, dict[str, str]] = {
     },
     "users": {
         "is_active": "%(boolean)s DEFAULT TRUE",
+        "is_platform_admin": "%(boolean)s DEFAULT FALSE",
+    },
+    "workspaces": {
+        "description": "TEXT DEFAULT ''",
+        "is_active": "%(boolean)s DEFAULT TRUE",
+        "created_by": "VARCHAR(36)",
+    },
+    "auth_sessions": {
+        "workspace_id": "VARCHAR(36)",
+    },
+    "invitations": {
+        "user_id": "VARCHAR(36)",
     },
     "quality_issues": {
         "resolved_by": "VARCHAR(36)",

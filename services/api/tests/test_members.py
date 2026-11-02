@@ -117,13 +117,14 @@ def test_invitation_can_be_revoked(anonymous_client, client):
     assert preview.status_code == 404
 
 
-def test_inviting_existing_account_is_rejected(client):
+def test_inviting_existing_member_is_rejected(client):
+    """已经在同一条产品线里的人不必再邀请；跨产品线是另一回事（见 test_tenancy）。"""
     response = client.post(
         "/api/v1/members/invitations",
         json={"email": "admin@zhishi.local", "role": "editor"},
     )
     assert response.status_code == 409
-    assert "已经注册" in response.json()["detail"]
+    assert "已经是本条产品线的成员" in response.json()["detail"]
 
 
 def test_only_managers_can_invite(client):

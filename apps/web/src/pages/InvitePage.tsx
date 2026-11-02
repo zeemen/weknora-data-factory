@@ -11,7 +11,7 @@ import { getErrorMessage } from "../lib/format";
 export function InvitePage() {
   const { token = "" } = useParams();
   const navigate = useNavigate();
-  const { acceptInvite } = useAuth();
+  const { acceptInvite, account } = useAuth();
   const { showToast } = useToast();
 
   const [name, setName] = useState("");
@@ -36,7 +36,22 @@ export function InvitePage() {
     setPending(true);
     try {
       await acceptInvite(token, { name: name.trim() || undefined, password });
-      showToast("已加入工作区", "success");
+      showToast("已加入产品线", "success");
+      navigate("/", { replace: true });
+    } catch (unknownError) {
+      setError(getErrorMessage(unknownError));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function handleJoinExisting() {
+    setError("");
+    setPending(true);
+    try {
+      // 已有账号不再设密码：后端按登录身份加一条成员资格。
+      await acceptInvite(token, { password: "" });
+      showToast("已加入产品线", "success");
       navigate("/", { replace: true });
     } catch (unknownError) {
       setError(getErrorMessage(unknownError));
@@ -67,13 +82,16 @@ export function InvitePage() {
 
         {previewQuery.isSuccess && (
           <div className="panel p-6 sm:p-7">
-            <p className="eyebrow">工作区邀请</p>
+            <p className="eyebrow">Agent 产品线邀请</p>
             <h1 className="mt-2 text-[19px] font-medium tracking-[-0.01em]">
               加入 {previewQuery.data.workspace_name}
             </h1>
             <p className="mt-2 text-[12.5px] leading-6 text-muted">
-              {previewQuery.data.invited_by_name ?? "工作区管理员"} 邀请你以「
-              {previewQuery.data.role_label}」身份加入。设置密码后即可开始。
+              {previewQuery.data.invited_by_name ?? "产品线管理员"} 邀请你以「
+              {previewQuery.data.role_label}」身份加入。
+              {previewQuery.data.existing_account
+                ? "你的邮箱已经有账号，登录后直接加入，不需要重新设置密码。"
+                : "设置密码后即可开始。"}
             </p>
 
             <div className="mt-4 flex items-center gap-2 rounded-[8px] border border-line bg-canvas px-3 py-2">
@@ -81,67 +99,101 @@ export function InvitePage() {
               <span className="truncate text-[12.5px]">{previewQuery.data.email}</span>
             </div>
 
-            <form className="mt-5 space-y-4" onSubmit={handleSubmit}>
-              <div>
-                <label className="field-label" htmlFor="invite-name">
-                  你的称呼 <span className="text-faint">（可选）</span>
-                </label>
-                <input
-                  id="invite-name"
-                  className="field"
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                  placeholder="例如：教研组 · 王老师"
-                  maxLength={80}
-                />
+            {previewQuery.data.existing_account ? (
+              <div className="mt-5 space-y-4">
+                {account?.user.email === previewQuery.data.email ? (
+                  <button
+                    type="button"
+                    className="button-primary w-full"
+                    onClick={() => void handleJoinExisting()}
+                    disabled={pending}
+                  >
+                    {pending ? "正在加入…" : `以 ${account.user.name} 的身份加入`}
+                    {!pending && <ArrowRight size={15} />}
+                  </button>
+                ) : (
+                  <>
+                    <p className="rounded-[8px] border border-line bg-canvas px-3 py-2 text-[12px] leading-5 text-muted">
+                      请先用这个邮箱的账号登录，再打开这条邀请链接。
+                    </p>
+                    <Link to="/login" className="button-primary w-full justify-center">
+                      去登录
+                      <ArrowRight size={15} />
+                    </Link>
+                  </>
+                )}
+                {error && (
+                  <p
+                    className="rounded-[8px] border border-danger/25 bg-danger-soft px-3 py-2 text-[12px] leading-5 text-danger"
+                    role="alert"
+                  >
+                    {error}
+                  </p>
+                )}
               </div>
-              <div>
-                <label className="field-label" htmlFor="invite-password">
-                  设置密码
-                </label>
-                <input
-                  id="invite-password"
-                  className="field"
-                  type="password"
-                  autoComplete="new-password"
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  placeholder="至少 8 位，含字母和数字"
-                  minLength={8}
-                  required
-                />
-              </div>
-              <div>
-                <label className="field-label" htmlFor="invite-confirm">
-                  确认密码
-                </label>
-                <input
-                  id="invite-confirm"
-                  className="field"
-                  type="password"
-                  autoComplete="new-password"
-                  value={confirm}
-                  onChange={(event) => setConfirm(event.target.value)}
-                  placeholder="再输入一次"
-                  minLength={8}
-                  required
-                />
-              </div>
+            ) : (
+              <form className="mt-5 space-y-4" onSubmit={handleSubmit}>
+                <div>
+                  <label className="field-label" htmlFor="invite-name">
+                    你的称呼 <span className="text-faint">（可选）</span>
+                  </label>
+                  <input
+                    id="invite-name"
+                    className="field"
+                    value={name}
+                    onChange={(event) => setName(event.target.value)}
+                    placeholder="例如：教研组 · 王老师"
+                    maxLength={80}
+                  />
+                </div>
+                <div>
+                  <label className="field-label" htmlFor="invite-password">
+                    设置密码
+                  </label>
+                  <input
+                    id="invite-password"
+                    className="field"
+                    type="password"
+                    autoComplete="new-password"
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                    placeholder="至少 8 位，含字母和数字"
+                    minLength={8}
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="field-label" htmlFor="invite-confirm">
+                    确认密码
+                  </label>
+                  <input
+                    id="invite-confirm"
+                    className="field"
+                    type="password"
+                    autoComplete="new-password"
+                    value={confirm}
+                    onChange={(event) => setConfirm(event.target.value)}
+                    placeholder="再输入一次"
+                    minLength={8}
+                    required
+                  />
+                </div>
 
-              {error && (
-                <p
-                  className="rounded-[8px] border border-danger/25 bg-danger-soft px-3 py-2 text-[12px] leading-5 text-danger"
-                  role="alert"
-                >
-                  {error}
-                </p>
-              )}
+                {error && (
+                  <p
+                    className="rounded-[8px] border border-danger/25 bg-danger-soft px-3 py-2 text-[12px] leading-5 text-danger"
+                    role="alert"
+                  >
+                    {error}
+                  </p>
+                )}
 
-              <button type="submit" className="button-primary w-full" disabled={pending}>
-                {pending ? "正在加入…" : "加入工作区"}
-                {!pending && <ArrowRight size={15} />}
-              </button>
-            </form>
+                <button type="submit" className="button-primary w-full" disabled={pending}>
+                  {pending ? "正在加入…" : "加入产品线"}
+                  {!pending && <ArrowRight size={15} />}
+                </button>
+              </form>
+            )}
           </div>
         )}
 

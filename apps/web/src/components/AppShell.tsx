@@ -1,6 +1,7 @@
 import {
   Books,
   CaretDown,
+  Check,
   Database,
   FolderSimple,
   Queue,
@@ -8,10 +9,12 @@ import {
   SquaresFour,
   UsersThree,
 } from "@phosphor-icons/react";
+import { useQueryClient } from "@tanstack/react-query";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { useToast } from "./Toast";
 import { useAuth } from "../lib/auth";
+import { getErrorMessage } from "../lib/format";
 
 const navItems = [
   { to: "/", label: "首页", icon: SquaresFour, end: true },
@@ -36,9 +39,11 @@ function BrandMark() {
 export function AppShell() {
   const location = useLocation();
   const navigate = useNavigate();
-  const { account, logout } = useAuth();
+  const { account, logout, switchWorkspace } = useAuth();
   const { showToast } = useToast();
+  const queryClient = useQueryClient();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [switching, setSwitching] = useState(false);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "instant" });
@@ -49,11 +54,30 @@ export function AppShell() {
   }, [location.pathname]);
 
   const initial = (account?.workspace.name || account?.user.name || "知").trim().slice(0, 1);
+  const lines = account?.workspaces ?? [];
 
   async function handleLogout() {
     await logout();
     showToast("已退出登录", "info");
     navigate("/login", { replace: true });
+  }
+
+  async function handleSwitch(workspaceId: string) {
+    if (switching) return;
+    setSwitching(true);
+    try {
+      await switchWorkspace(workspaceId);
+      // 换了一条产品线，列表里的批次、成员、资产全都换了对象，
+      // 不清缓存会把上一条线的数据继续显示出来。
+      await queryClient.invalidateQueries();
+      setMenuOpen(false);
+      showToast("已切换 Agent 产品线", "info");
+      navigate("/", { replace: true });
+    } catch (error) {
+      showToast(getErrorMessage(error), "error");
+    } finally {
+      setSwitching(false);
+    }
   }
 
   return (
@@ -123,7 +147,7 @@ export function AppShell() {
                   />
                   <div
                     role="menu"
-                    className="absolute right-0 z-20 mt-1.5 w-[248px] rounded-[10px] border border-line bg-surface p-1.5"
+                    className="absolute right-0 z-20 mt-1.5 w-[272px] rounded-[10px] border border-line bg-surface p-1.5"
                   >
                     <div className="px-2.5 py-2">
                       <p className="truncate text-[13px] font-medium">{account?.user.name}</p>
@@ -135,6 +159,44 @@ export function AppShell() {
                         {account?.user.role_label ?? "成员"}
                       </p>
                     </div>
+                    <div className="my-1 h-px bg-line" />
+                    {lines.length > 0 && (
+                      <div className="px-1 pb-0.5">
+                        <p className="px-1.5 pb-1 pt-1 text-[10.5px] uppercase tracking-[0.08em] text-faint">
+                          Agent 产品线
+                        </p>
+                        <ul className="space-y-0.5">
+                          {lines.map((line) => (
+                            <li key={line.id}>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                disabled={line.is_current || switching}
+                                onClick={() => void handleSwitch(line.id)}
+                                aria-current={line.is_current ? "true" : undefined}
+                                className={`flex w-full items-center gap-2 rounded-[7px] px-1.5 py-1.5 text-left text-[12px] transition-colors ${
+                                  line.is_current
+                                    ? "bg-accent-soft text-accent-strong"
+                                    : "text-ink hover:bg-canvas"
+                                }`}
+                              >
+                                <span className="grid size-3.5 shrink-0 place-items-center">
+                                  {line.is_current ? (
+                                    <Check size={11} />
+                                  ) : (
+                                    <span className="size-1.5 rounded-full bg-line-strong" />
+                                  )}
+                                </span>
+                                <span className="min-w-0 flex-1 truncate">{line.name}</span>
+                                <span className="shrink-0 text-[10.5px] text-faint">
+                                  {line.is_member ? line.role_label : "平台视角"}
+                                </span>
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
                     <div className="my-1 h-px bg-line" />
                     <button
                       type="button"
