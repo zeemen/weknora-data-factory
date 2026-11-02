@@ -166,13 +166,30 @@ def configure(
 
 
 def available(settings: Settings | None) -> bool:
-    """只判断凭据是否配齐，不发网络请求 —— 能力接口要能毫秒级返回。"""
-    if settings is None:
+    """只判断凭据是否配齐，不发网络请求 —— 能力接口要能毫秒级返回。
+
+    `LOCAL_ONLY=true` 时一律视为不可用：云端识别是唯一必须出网的加工环节，
+    这条开关就是「原件不出内网」的硬闸，不能靠调用方自觉。
+    """
+    if settings is None or settings.local_only:
         return False
     return bool(settings.baidu_ocr_api_key.strip() and settings.baidu_ocr_secret_key.strip())
 
 
 def describe(settings: Settings | None) -> dict[str, Any]:
+    if settings is not None and settings.local_only:
+        return {
+            "available": False,
+            "engine": ENGINE,
+            "label": "云端识别已关闭",
+            "hint": (
+                "LOCAL_ONLY=true，云端识别不会发起任何请求。"
+                "图片与扫描件改由本地 OCR 处理（需要安装 [ocr] 可选依赖）。"
+            ),
+            "lang": "auto",
+            "long_document": False,
+            "location": "cloud",
+        }
     if not available(settings):
         return {
             "available": False,
@@ -184,6 +201,7 @@ def describe(settings: Settings | None) -> dict[str, Any]:
             ),
             "lang": "auto",
             "long_document": False,
+            "location": "cloud",
         }
     return {
         "available": True,
@@ -195,6 +213,7 @@ def describe(settings: Settings | None) -> dict[str, Any]:
         ),
         "lang": "auto",
         "long_document": True,
+        "location": "cloud",
     }
 
 

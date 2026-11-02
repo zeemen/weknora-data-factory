@@ -26,7 +26,22 @@ import {
   scopeLabels,
   statusMeta,
 } from "../lib/format";
-import type { BatchAttributes, PurposeType, ScopeType } from "../lib/types";
+import type { BatchAttributes, ComputeLocation, PurposeType, ScopeType } from "../lib/types";
+
+// 加工位置标签：本机（不出内网）/ 云端（按量计费）/ 未启用。
+const COMPUTE_TEXT: Record<ComputeLocation, string> = {
+  local: "本机",
+  cloud: "云端",
+  off: "未启用",
+  unset: "未配置",
+};
+
+const COMPUTE_STYLE: Record<ComputeLocation, string> = {
+  local: "border-line bg-canvas text-muted",
+  cloud: "border-accent/20 bg-accent-soft text-accent-strong",
+  off: "border-line bg-surface text-faint",
+  unset: "border-line bg-surface text-faint",
+};
 
 const SAMPLE_SOURCE = `# 勾股定理
 
@@ -646,6 +661,33 @@ export function HomePage() {
                     </span>
                   </div>
                 ))}
+            {capabilitiesQuery.data?.compute && (
+              <div className="mt-3 border-t border-line pt-3">
+                <p className="text-[11px] font-medium text-ink">
+                  加工位置 · {capabilitiesQuery.data.compute.label}
+                </p>
+                <p className="mt-1 text-[11px] leading-5 text-faint">
+                  {capabilitiesQuery.data.compute.hint}
+                </p>
+                <ul className="mt-2 space-y-1">
+                  {capabilitiesQuery.data.compute.items.map((item) => (
+                    <li key={item.key} className="flex items-start gap-1.5">
+                      <span
+                        className={`mt-px shrink-0 rounded-full border px-1.5 py-px text-[10px] ${COMPUTE_STYLE[item.location]}`}
+                      >
+                        {COMPUTE_TEXT[item.location]}
+                      </span>
+                      <span className="text-[10.5px] leading-5 text-muted">
+                        <span className="text-ink">{item.label}</span> · {item.detail}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-2 text-[10.5px] leading-5 text-faint">
+                  {capabilitiesQuery.data.compute.outbound}；{capabilitiesQuery.data.compute.stays_local}
+                </p>
+              </div>
+            )}
           </div>
 
           <div className="rounded-[var(--radius-card)] border border-line bg-surface p-5">

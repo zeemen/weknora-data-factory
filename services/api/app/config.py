@@ -42,6 +42,16 @@ class Settings(BaseSettings):
     vision_api_key: str = ""
     vision_model: str = ""
     vision_timeout_seconds: float = 90.0
+    # 送进模型前把图片等比缩到这个边长内。视觉模型的 token 成本按像素走，
+    # 本机显卡更是直接换算成等待时间；1600 对试卷插图足够看清辅助线与标注。
+    vision_max_side: int = 1600
+
+    # 「加工在本机、成果才上云」：数据团队各自部署 OCR 与视觉模型，
+    # 只有加工好的正文与属性上行。打开 LOCAL_ONLY 后，任何指向公网地址的
+    # 调用口（云端 OCR、视觉模型、大模型）一律不发请求，能力接口如实标注，
+    # 而不是悄悄替换成云端——成本与「原件不出内网」两条约束同时守住。
+    # 判定见 app/services/egress.py：回环、内网网段、容器服务名都算本地。
+    local_only: bool = False
 
     # 后台任务队列。默认异步：POST /process 立即返回，由进程内 worker 取任务执行，
     # 网页关掉、请求断开都不影响处理继续跑完。
@@ -65,10 +75,18 @@ class Settings(BaseSettings):
     # 不会把图片伪造成「已处理」。开关只是允许关掉，实现能力仍取决于依赖是否安装。
     ocr_enabled: bool = True
     ocr_lang: str = "ch"
-    # 识别引擎：auto 优先用已配置的云端 Unlimited-OCR，不可用再退回本地 PaddleOCR；
-    # paddle 只用本地；unlimited 只用云端（配置缺失时如实报错，不偷偷换引擎）。
-    # 云端引擎能还原公式与表格、跨页合并段落，代价是数据出内网、按页计费（当前限时免费）。
-    ocr_engine: str = "auto"
+    # 识别引擎：
+    #   local_first —— 本地 PaddleOCR 先跑，识别效果不足的页才按页升级到云端（默认）；
+    #   auto        —— 云端已配置就整份走云端，不可用再退回本地；
+    #   paddle      —— 只用本地，绝不联网；
+    #   unlimited   —— 只用云端（凭据缺失时如实报错，不偷偷换引擎）。
+    # 云端引擎能还原公式与表格、跨页合并段落，代价是数据出内网、按页计费。
+    ocr_engine: str = "local_first"
+    # local_first 的升级判据：一页识别出来的字数低于该值，或平均置信度低于
+    # ocr_escalate_confidence，才把这一页单独送去云端重识别。
+    # 只补短板，不整份重跑——按页计费的模式下这是最直接的省钱方式。
+    ocr_escalate_min_chars: int = 80
+    ocr_escalate_confidence: float = 0.72
     # 百度智能云「文档解析（Unlimited-OCR）」凭据。两个都为空时视为未配置，
     # 能力接口如实报告「未配置云端识别」，绝不假装可用。
     baidu_ocr_api_key: str = ""

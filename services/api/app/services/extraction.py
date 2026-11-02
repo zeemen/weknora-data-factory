@@ -13,6 +13,7 @@ from pypdf import PdfReader
 
 from app.config import Settings
 from app.services import asr, ocr, unlimited_ocr, video, vision
+from app.services.compute import resolve_ocr_mode
 
 logger = logging.getLogger(__name__)
 
@@ -108,12 +109,22 @@ def _pdf_sections(path: Path, settings: Settings | None = None) -> list[Extracte
         page_texts[index] = _clean(page.extract_text() or "")
 
     scanned = [index for index, text in page_texts.items() if not text.strip()]
-    # 云端引擎一次能解析整份文档并按页返回结构，先用它；只有它没覆盖到的页
-    # 才回退本地 OCR —— 反过来做等于把已经识别好的页再识别一遍。
-    cloud, cloud_error = _cloud_pdf_pages(path, scanned, settings)
-    recognized = _ocr_pdf_pages(
-        path, [index for index in scanned if index not in cloud], settings
-    )
+    # 两种顺序，取决于部署形态：
+    #   local_first —— 本地先识别（免费、不出网），只把识别得不够好的页升级到云端；
+    #   auto/cloud —— 云端一次解析整份文档并按页返回结构，本地只补它没覆盖的页。
+    # 反过来做（云端先跑再本地）等于把已经识别好的页再识别一遍，成本和等待都翻倍。
+    cloud: dict[int, ExtractedSection] = {}
+    cloud_error: str | None = None
+    if _engine_mode(settings) == "local_first":
+        recognized = _ocr_pdf_pages(path, scanned, settings)
+        weak = [index for index in scanned if _weak_page(recognized.get(index), settings)]
+        if weak:
+            cloud, cloud_error = _cloud_pdf_pages(path, weak, settings)
+    else:
+        cloud, cloud_error = _cloud_pdf_pages(path, scanned, settings)
+        recognized = _ocr_pdf_pages(
+            path, [index for index in scanned if index not in cloud], settings
+        )
 
     sections: list[ExtractedSection] = []
     for index, text in page_texts.items():
@@ -155,6 +166,29 @@ def _pdf_sections(path: Path, settings: Settings | None = None) -> list[Extracte
     return sections
 
 
+def _engine_mode(settings: Settings | None) -> str:
+    """兼容包装：OCR 引擎模式统一由 compute.resolve_ocr_mode 判定。"""
+    return resolve_ocr_mode(settings)
+
+
+def _weak_page(result: ocr.OcrResult | None, settings: Settings | None) -> bool:
+    """这一页本地识别得够不够用。够用就不花钱送云端 —— 这是省成本的关键判据。"""
+    if result is None or not result.lines:
+        return True
+    min_chars = settings.ocr_escalate_min_chars if settings else 80
+    threshold = settings.ocr_escalate_confidence if settings else 0.72
+    text = "".join(line.text for line in result.lines).strip()
+    return len(text) < min_chars or result.mean_confidence < threshold
+
+
+def _weak_section(section: ExtractedSection, settings: Settings | None) -> bool:
+    """同 `_weak_page`，用在一整张图片上。"""
+    min_chars = settings.ocr_escalate_min_chars if settings else 80
+    threshold = settings.ocr_escalate_confidence if settings else 0.72
+    mean = section.ocr_confidence if section.ocr_confidence is not None else 1.0
+    return len(section.text.strip()) < min_chars or mean < threshold
+
+
 def _ocr_usable(settings: Settings | None) -> bool:
     if settings is not None and not settings.ocr_enabled:
         return False
@@ -176,7 +210,7 @@ def _local_ocr_usable(settings: Settings | None) -> bool:
 def _unlimited_usable(settings: Settings | None) -> bool:
     if settings is None or not settings.ocr_enabled:
         return False
-    if settings.ocr_engine not in ("auto", "unlimited"):
+    if _engine_mode(settings) == "local":
         return False
     return unlimited_ocr.available(settings)
 
@@ -296,7 +330,12 @@ def _scanned_hint(settings: Settings | None, cloud_error: str | None = None) -> 
         return f"扫描件没有文字层，云端识别失败：{cloud_error}。{tail}"
     if _unlimited_usable(settings) or _ocr_usable(settings):
         return "扫描件经过识别后没有取得可用文字，可能图片过于模糊或分辨率过低。"
-    if settings is not None and settings.ocr_engine in ("auto", "unlimited"):
+    if settings is not None and settings.local_only:
+        return (
+            "这份文件是扫描件，没有文字层。当前 LOCAL_ONLY=true，云端识别不会发起请求；"
+            "本地引擎也未安装：pip install -e \"services/api[ocr]\""
+        )
+    if settings is not None and _engine_mode(settings) != "local":
         return (
             "这份文件是扫描件，没有文字层。识别扫描件需要 OCR："
             "云端引擎尚未配置（BAIDU_OCR_API_KEY / BAIDU_OCR_SECRET_KEY），"
@@ -373,31 +412,8 @@ def _vision_note(
     return vision.metadata_from(report)
 
 
-def _image_sections(path: Path, settings: Settings | None = None) -> list[ExtractedSection]:
-    """整幅图片识别。展陈照片、教材翻拍页都走这条路。
-
-    优先走云端：教材翻拍页上的公式和表格是本地逐行引擎最读不准的部分，
-    序号与分式会被拆成散字。云端不可用时再落到本地引擎，结果同样可用，
-    只是公式与表格还原得差一些。
-    """
-    cloud, cloud_error = _cloud_file_section(path, settings, kind_label="图片识别")
-    if cloud is not None:
-        # 云端给了正文，视觉模型再补一张「图在画什么」的附注；
-        # 学科资料里公式之外的图形结构（辅助线、受力方向、装置连接）只有它能说清。
-        cloud.vision = _vision_note(path, settings, hint=cloud.title)
-        return [cloud]
-
-    if not _ocr_usable(settings):
-        if cloud_error:
-            raise UnsupportedFileError(
-                f"图片识别失败：{cloud_error}。"
-                "本地 OCR 组件也未安装：pip install -e \"services/api[ocr]\""
-            )
-        raise UnsupportedFileError(
-            "图片需要 OCR 才能处理。当前既没有配置云端识别"
-            "（BAIDU_OCR_API_KEY / BAIDU_OCR_SECRET_KEY），也没有安装本地组件："
-            "pip install -e \"services/api[ocr]\""
-        )
+def _local_image_section(path: Path, settings: Settings | None) -> ExtractedSection | None:
+    """本地引擎识别一张图。拿不到文字返回 None，由调用方决定下一步。"""
     try:
         image = ocr.read_image(path)
         result = ocr.recognize(
@@ -413,27 +429,8 @@ def _image_sections(path: Path, settings: Settings | None = None) -> list[Extrac
 
     body = "\n\n".join(result.paragraphs())
     if not body:
-        # 图里捞不出字 ≠ 图没有价值：几何图、受力图、装置图常常只有零星标注。
-        # 视觉模型能给出整图描述时，把它作为低置信度的附注单元建出来，
-        # 明确标明「画面理解」，等人工确认后再决定要不要交付。
-        note = _vision_note(path, settings)
-        if note and note.get("kind") in {"diagram", "mixed"}:
-            description = str(note["description"]).strip()
-            first_sentence = description.split("。")[0]
-            return [
-                ExtractedSection(
-                    title=(first_sentence[:40] or path.stem) ,
-                    text=description,
-                    locator="画面理解（视觉模型描述，需人工确认）",
-                    confidence=min(60, int(note.get("confidence") or 55)),
-                    ocr=False,
-                    vision=note,
-                )
-            ]
-        raise EmptyDocumentError(
-            "图片中没有识别到文字。如果图片以插图为主，需要人工补充文字说明。"
-        )
-    section = ExtractedSection(
+        return None
+    return ExtractedSection(
         title=body.splitlines()[0][:80] or path.stem,
         text=body,
         locator=f"图片识别（{len(result.lines)} 行，丢弃 {result.dropped} 行低置信度内容）",
@@ -441,6 +438,92 @@ def _image_sections(path: Path, settings: Settings | None = None) -> list[Extrac
         ocr=True,
         ocr_confidence=result.mean_confidence,
     )
+
+
+def _vision_only_section(path: Path, settings: Settings | None) -> list[ExtractedSection]:
+    """图里捞不出字时的兜底：让视觉模型描述画面，作为待确认单元。
+
+    几何图、受力图、装置图常常只有零星标注 —— 没有文字不代表没有知识，
+    但这段正文是模型写的，所以置信度封顶 60、来源标注「需人工确认」。
+    """
+    note = _vision_note(path, settings)
+    if note and note.get("kind") in {"diagram", "mixed"}:
+        description = str(note["description"]).strip()
+        first_sentence = description.split("。")[0]
+        return [
+            ExtractedSection(
+                title=first_sentence[:40] or path.stem,
+                text=description,
+                locator="画面理解（视觉模型描述，需人工确认）",
+                confidence=min(60, int(note.get("confidence") or 55)),
+                ocr=False,
+                vision=note,
+            )
+        ]
+    raise EmptyDocumentError("图片中没有识别到文字。如果图片以插图为主，需要人工补充文字说明。")
+
+
+def _image_sections(path: Path, settings: Settings | None = None) -> list[ExtractedSection]:
+    """整幅图片识别。展陈照片、教材翻拍页都走这条路。
+
+    两种顺序，取决于部署形态：
+
+    * ``local_first``：本地先识别（免费、不出网），只有这一张图「字数太少或
+      平均置信度偏低」时才升级到云端。省下的正是云端按页计费的部分。
+    * ``auto`` / ``cloud``：云端优先 —— 教材翻拍页上的公式和表格是本地逐行
+      引擎最读不准的地方，序号与分式常被拆成散字；云端不可用时再落本地。
+    """
+    if _engine_mode(settings) == "local_first" and _ocr_usable(settings):
+        try:
+            section = _local_image_section(path, settings)
+        except UnsupportedFileError as exc:
+            # 本地读不出这张图（损坏、格式怪、组件加载失败）不该把资料判死：
+            # 云端识别往往还能救回来，救不回来时再如实报错。
+            logger.warning("本地识别失败，改走云端：%s", exc)
+            section = None
+        if section is not None and not _weak_section(section, settings):
+            section.vision = _vision_note(path, settings, hint=section.title)
+            return [section]
+
+        # 本地没读出字，或读得不够好：这一张图才值得花钱送云端。
+        cloud, cloud_error = _cloud_file_section(path, settings, kind_label="图片识别")
+        if cloud is not None:
+            cloud.vision = _vision_note(path, settings, hint=cloud.title)
+            return [cloud]
+        if section is not None:
+            section.vision = _vision_note(path, settings, hint=section.title)
+            return [section]
+        if cloud_error:
+            logger.warning("本地识别不足后升级云端仍失败：%s", cloud_error)
+        return _vision_only_section(path, settings)
+
+    cloud, cloud_error = _cloud_file_section(path, settings, kind_label="图片识别")
+    if cloud is not None:
+        # 云端给了正文，视觉模型再补一张「图在画什么」的附注；
+        # 学科资料里公式之外的图形结构（辅助线、受力方向、装置连接）只有它能说清。
+        cloud.vision = _vision_note(path, settings, hint=cloud.title)
+        return [cloud]
+
+    if not _ocr_usable(settings):
+        if cloud_error:
+            raise UnsupportedFileError(
+                f"图片识别失败：{cloud_error}。"
+                "本地 OCR 组件也未安装：pip install -e \"services/api[ocr]\""
+            )
+        if settings is not None and settings.local_only:
+            raise UnsupportedFileError(
+                "图片需要 OCR 才能处理。当前 LOCAL_ONLY=true，云端识别不会发起任何请求；"
+                "请安装本地组件：pip install -e \"services/api[ocr]\""
+            )
+        raise UnsupportedFileError(
+            "图片需要 OCR 才能处理。当前既没有配置云端识别"
+            "（BAIDU_OCR_API_KEY / BAIDU_OCR_SECRET_KEY），也没有安装本地组件："
+            "pip install -e \"services/api[ocr]\""
+        )
+
+    section = _local_image_section(path, settings)
+    if section is None:
+        return _vision_only_section(path, settings)
     section.vision = _vision_note(path, settings, hint=section.title)
     return [section]
 

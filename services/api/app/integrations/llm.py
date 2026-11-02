@@ -17,6 +17,7 @@ from typing import Any
 import httpx
 
 from app.config import Settings
+from app.services import egress
 
 logger = logging.getLogger(__name__)
 
@@ -84,6 +85,15 @@ class LLMClient:
     def label(self) -> str:
         return self.model or "未配置模型"
 
+    @property
+    def local(self) -> bool:
+        """模型跑在本机/内网（vLLM、Ollama、局域网推理机）。"""
+        return egress.is_local_endpoint(self.base_url)
+
+    @property
+    def location(self) -> str:
+        return "local" if self.local else "cloud"
+
     def complete_json(
         self,
         *,
@@ -112,7 +122,13 @@ class LLMClient:
         last_error = "未知错误"
         for attempt in range(1, MAX_ATTEMPTS + 1):
             try:
-                with httpx.Client(timeout=self.timeout, transport=self._transport) as client:
+                with httpx.Client(
+                    timeout=self.timeout,
+                    transport=self._transport,
+                    # 本地/内网地址不走代理：部署机上的 HTTP_PROXY 够不到
+                    # 127.0.0.1 或局域网推理机，走代理只会得到「连接失败」。
+                    trust_env=not self.local,
+                ) as client:
                     response = client.post(url, json=payload, headers=headers)
             except httpx.HTTPError as exc:
                 last_error = f"连接模型接口失败：{exc}"
@@ -152,5 +168,11 @@ def build_client(settings: Settings) -> LLMClient | None:
     client = LLMClient(settings)
     if not client.available:
         logger.warning("LLM_ENABLED 为真，但缺少 LLM_BASE_URL 或 LLM_MODEL，已退回规则抽取")
+        return None
+    if settings.local_only and client.location == "cloud":
+        logger.warning(
+            "LOCAL_ONLY 已开启，但大模型地址 %s 不是本机/内网，本次退回规则抽取",
+            client.base_url,
+        )
         return None
     return client

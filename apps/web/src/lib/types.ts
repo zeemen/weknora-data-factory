@@ -291,12 +291,16 @@ export interface WeKnoraStatus {
   mode_label: string;
 }
 
+export type ComputeLocation = "local" | "cloud" | "off" | "unset";
+
 export interface ExtractorCapability {
   engine: "llm" | "rules";
   label: string;
   model: string;
   enabled: boolean;
   hint: string;
+  /** 这次调用落在哪：本机/内网模型还是公网服务。 */
+  location?: ComputeLocation;
 }
 
 export interface OcrCapability {
@@ -307,6 +311,7 @@ export interface OcrCapability {
   lang: string;
   /** 能否一次解析整份长文档并跨页合并段落（云端 Unlimited-OCR 为 true）。 */
   long_document?: boolean;
+  location?: ComputeLocation;
 }
 
 export interface AsrCapability {
@@ -330,6 +335,25 @@ export interface VisionCapability {
   available: boolean;
   label: string;
   hint: string;
+  location?: ComputeLocation;
+  model?: string;
+}
+
+export interface ComputeItem {
+  key: string;
+  label: string;
+  location: ComputeLocation;
+  detail: string;
+}
+
+/** 加工平面：谁在本机跑、谁在公网跑，以及什么东西会出内网。 */
+export interface ComputeSummary {
+  local_only: boolean;
+  label: string;
+  hint: string;
+  items: ComputeItem[];
+  outbound: string;
+  stays_local: string;
 }
 
 export interface Capabilities {
@@ -338,6 +362,7 @@ export interface Capabilities {
   asr: AsrCapability;
   video: VideoCapability;
   vision: VisionCapability;
+  compute: ComputeSummary;
 }
 
 export interface UnitList {

@@ -331,6 +331,8 @@ class ExtractorCapability(BaseModel):
     model: str
     enabled: bool
     hint: str
+    # 这次调用落在哪：local（本机/内网模型）或 cloud（公网服务）。
+    location: str = "local"
 
 
 class OcrCapability(BaseModel):
@@ -342,6 +344,7 @@ class OcrCapability(BaseModel):
     # 能否一次解析整份长文档并跨页合并段落。云端 Unlimited-OCR 为 True，
     # 本地逐页识别的 PaddleOCR 为 False —— 界面据此说明「长文档」能力差异。
     long_document: bool = False
+    location: str = "local"
 
 
 class AsrCapability(BaseModel):
@@ -365,6 +368,27 @@ class VisionCapability(BaseModel):
     available: bool
     label: str
     hint: str
+    location: str = "unset"
+    model: str = ""
+
+
+class ComputeItem(BaseModel):
+    key: str
+    label: str
+    # local / cloud / off：off 表示这个能力这次不参与加工。
+    location: str
+    detail: str
+
+
+class ComputeSummary(BaseModel):
+    """加工平面：谁在本机跑、谁在公网跑，以及什么东西会出内网。"""
+
+    local_only: bool
+    label: str
+    hint: str
+    items: list[ComputeItem]
+    outbound: str
+    stays_local: str
 
 
 class CapabilitiesResponse(BaseModel):
@@ -373,6 +397,7 @@ class CapabilitiesResponse(BaseModel):
     asr: AsrCapability
     video: VideoCapability
     vision: VisionCapability
+    compute: ComputeSummary
 
 
 class UnitListResponse(BaseModel):

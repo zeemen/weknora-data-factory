@@ -177,6 +177,7 @@ def describe(lang: str = "ch") -> dict[str, Any]:
             "label": "未安装 OCR 组件",
             "hint": "安装可选依赖后可识别图片与扫描件：pip install -e \"services/api[ocr]\"",
             "lang": lang,
+            "location": "local",
         }
     if _engine_error:
         return {
@@ -185,6 +186,7 @@ def describe(lang: str = "ch") -> dict[str, Any]:
             "label": "OCR 组件加载失败",
             "hint": _engine_error,
             "lang": lang,
+            "location": "local",
         }
     return {
         "available": True,
@@ -192,6 +194,7 @@ def describe(lang: str = "ch") -> dict[str, Any]:
         "label": "PaddleOCR",
         "hint": f"可识别图片与扫描件（语言 {lang}），首次使用需下载模型",
         "lang": lang,
+        "location": "local",
     }
 
 

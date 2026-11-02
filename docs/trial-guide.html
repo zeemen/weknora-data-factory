@@ -177,7 +177,32 @@ DEMO_LOGIN_ENABLED=false</code></pre>
   </div>
 </div>
 
-<h2><span class="n">06</span>试用期间一定要做的两件事</h2>
+<h2><span class="n">06</span>加工在本机，成果才上云</h2>
+<p class="sub">教材和馆藏资料通常不便出内网。这套系统的默认形态就是：识别与理解都跑在你们自己的机器上，只有加工好的正文上行到知识库。</p>
+<div class="stack">
+  <div class="card">
+    <strong>首页会如实标注「加工位置」</strong>
+    <p style="margin:6px 0 0">右侧方案卡片下方列出了每一项能力跑在哪里：本机（不出内网）、云端（按量计费）还是未启用。配置一改，这里的标注就跟着变，不用读代码猜。</p>
+  </div>
+  <div class="card">
+    <strong>OCR 默认本地优先，只把短板送云端</strong>
+    <p style="margin:6px 0 0"><code>OCR_ENGINE=local_first</code>（默认）：本地 PaddleOCR 先识别，只有字数过少或置信度偏低的页才按页升级到云端重识别——费用只花在公式页、表格页这些本地读不准的地方，整本教材不会整份重跑。想完全不出网就设 <code>OCR_ENGINE=paddle</code>。</p>
+  </div>
+  <div class="card">
+    <strong>视觉模型部署在自己机器上</strong>
+    <p style="margin:6px 0 0">几何图、受力图、实验装置图由视觉模型生成画面描述。用 vLLM / Ollama 在本机或局域网 GPU 机器上部署一个多模态模型，把 <code>VISION_BASE_URL</code> 指过去即可（例如 <code>http://127.0.0.1:8001/v1</code>）。客户端会自动绕开代理（部署机常设 HTTP_PROXY，代理够不到本机）、单卡串行推理、送模型前先把图等比缩小，省显存也省时间。</p>
+  </div>
+  <div class="card">
+    <strong>要求「绝不联网」时，打开 LOCAL_ONLY</strong>
+    <p style="margin:6px 0 0"><code>LOCAL_ONLY=true</code> 是硬闸：所有指向公网的调用口（云端 OCR、云端视觉、云端大模型）一律不发请求，界面如实标注「已跳过」，而不是悄悄换成云端。成本约束和「原件不出内网」同时守住。</p>
+  </div>
+  <div class="card">
+    <strong>上云边界只有一条</strong>
+    <p style="margin:6px 0 0">交付时上行到知识库的只有：知识标题、正文、属性元数据、来源定位。原件、图片与音视频文件、识别缓存都留在本机数据卷里。</p>
+  </div>
+</div>
+
+<h2><span class="n">07</span>试用期间一定要做的两件事</h2>
 <div class="stack">
   <div class="card">
     <strong>每天备份一次</strong>
@@ -191,7 +216,7 @@ make backup             # 非容器部署时用这个</code></pre>
   </div>
 </div>
 
-<h2><span class="n">07</span>常见问题</h2>
+<h2><span class="n">08</span>常见问题</h2>
 <table>
   <tr><th style="width:38%">现象</th><th>原因与处理</th></tr>
   <tr>
@@ -220,13 +245,13 @@ make backup             # 非容器部署时用这个</code></pre>
   </tr>
 </table>
 
-<h2><span class="n">08</span>这套东西现在还不能做什么</h2>
+<h2><span class="n">09</span>这套东西现在还不能做什么</h2>
 <p class="sub">提前说清楚，比试用中途发现更好。</p>
 <ul>
   <li><b>一个账号可以加入多条 Agent 产品线，但一个产品线只有一个知识库。</b>适合「一条业务线一个数据团队」；同一条线里再细分部门级隔离目前没有。</li>
   <li><b>没有 HTTPS。</b>现在是 80 端口直连，上公网必须自己在前面加一层反向代理和证书。</li>
   <li><b>SQLite 单写者。</b>几个人同时处理多批次会排队。真实并发场景建议切 PostgreSQL（改 <code>DATABASE_URL</code> 即可）。</li>
-  <li><b>表格与公式还原依赖云端识别。</b>本地 OCR 只出文本行，教材里的 <code>a²+b²=c²</code> 会变成 <code>a2+b2=c2</code>。填上百度智能云的凭据后走云端引擎才还原成公式。</li>
+  <li><b>公式与表格的还原本领在云端识别那一侧。</b>默认的本地优先模式先出文本行，<code>a²+b²=c²</code> 在本地会变成 <code>a2+b2=c2</code>——这样的页会按页升级到云端还原成 LaTeX / Markdown（需配百度智能云凭据）。完全不出网时，公式页还原度就是本地引擎的上限。</li>
   <li><b>多人讲解的录音分不清谁在说。</b>没有做说话人分离，转写只给时间点。</li>
 </ul>
 

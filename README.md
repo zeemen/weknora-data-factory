@@ -156,14 +156,17 @@ PaddleOCR 是逐行识别：段落、标题层级、表格和公式都靠事后�
 合并跨页接续的段落。填上凭据即生效，不需要 GPU、不需要额外装包：
 
 ```dotenv
-OCR_ENGINE=auto                       # auto 优先云端，不可用回退本地；paddle 只用本地；unlimited 只用云端
+OCR_ENGINE=local_first                # 默认：本地先跑，识别不足的页按页升级云端
+                                      # auto 优先云端，回退本地；paddle 只用本地；unlimited 只用云端
 BAIDU_OCR_API_KEY=你的API_KEY
 BAIDU_OCR_SECRET_KEY=你的SECRET_KEY
 ```
 
 - **谁能用**：图片与扫描件。有文字层的 PDF 仍然走原生抽取 —— 不拿模型输出替换原文。
-- **怎么省钱**：整份文件只提交一次，`page_filter` 只送没有文字层的页；结果按内容
-  sha256 落在 `data/ocr-cache/unlimited/`，同一份文件重复处理不再计费。
+- **怎么省钱**：默认 `local_first`——本地 PaddleOCR 先识别，字数过少或置信度偏低的页
+  才按页升级到云端（`OCR_ESCALATE_MIN_CHARS` / `OCR_ESCALATE_CONFIDENCE` 可调），
+  公式页、表格页才花钱，整本教材不重跑。整份提交时 `page_filter` 只送没有文字层的页；
+  结果按内容 sha256 落在 `data/ocr-cache/unlimited/`，同一份文件重复处理不再计费。
 - **失败怎么办**：云端失败自动回退本地 PaddleOCR，并在待确认项里写明云端失败原因
   （例如额度不足），不会笼统说「图片可能模糊」让人白扫一遍。
 - **视频画面不走云端**：一帧一次远程调用，24 帧要等好几分钟，这条路径只支持本地引擎。
@@ -179,7 +182,8 @@ make check-unlimited-ocr
 
 - 单元置信度固定为 72（低于原生文字层的 78），**不伪造逐行置信度**；
 - 来源位置写成「第 3 页（云端识别）」，片段上带「云端识别」徽章；
-- 数据会离开内网 —— 教材版权页、未公开馆藏档案请把 `OCR_ENGINE` 设为 `paddle`。
+- 数据会离开内网 —— 教材版权页、未公开馆藏档案请把 `OCR_ENGINE` 设为 `paddle`，
+  或直接打开 `LOCAL_ONLY=true`（所有公网调用口一律不发请求）。
 
 ### 安装语音转写与视频抽帧（可选）
 
@@ -317,7 +321,9 @@ make eval-report   # 写入 evals/report-rules.md
 | `JOB_LOCK_TIMEOUT_SECONDS` | 任务租约超时，超过就把 running 任务放回队列，默认 600 |
 | `JOB_POLL_SECONDS` | 队列空时的轮询间隔，默认 1 秒 |
 | `OCR_ENABLED` | 是否允许使用 OCR，默认 `true`；未安装依赖时不影响其它功能 |
-| `OCR_ENGINE` | `auto` 优先云端、回退本地（默认）；`paddle` 只用本地；`unlimited` 只用云端 |
+| `OCR_ENGINE` | `local_first` 本地先跑、识别不足的页按页升级云端（默认）；`auto` 优先云端、回退本地；`paddle` 只用本地；`unlimited` 只用云端 |
+| `OCR_ESCALATE_MIN_CHARS` / `OCR_ESCALATE_CONFIDENCE` | local_first 的升级判据：一页字数低于前者或平均置信度低于后者才送云端，默认 80 / 0.72 |
+| `LOCAL_ONLY` | `true` 时所有指向公网的调用口（云端 OCR / 视觉 / 大模型）一律不发请求，原件不出内网，默认 `false` |
 | `OCR_LANG` | 识别语言，默认 `ch`；英文资料可设 `en` |
 | `OCR_MIN_CONFIDENCE` | 低于该置信度的识别行直接丢弃，默认 0.5 |
 | `OCR_PDF_DPI` | 扫描件渲染精度，默认 200 DPI |
@@ -329,8 +335,9 @@ make eval-report   # 写入 evals/report-rules.md
 | `BAIDU_OCR_CACHE` | 按内容哈希缓存解析结果，避免重复计费，默认 `true` |
 | `BAIDU_OCR_ERASE_WATERMARK` | 是否擦除水印，默认 `false`（擦除会改变原图） |
 | `VISION_ENABLED` | 是否启用视觉模型画面理解，默认 `false` |
-| `VISION_BASE_URL` / `VISION_MODEL` / `VISION_API_KEY` | 视觉模型接口（OpenAI 兼容、需支持 image_url 输入）；留空时回落 `LLM_*` 配置 |
+| `VISION_BASE_URL` / `VISION_MODEL` / `VISION_API_KEY` | 视觉模型接口（OpenAI 兼容、需支持 image_url 输入）；本机 vLLM / Ollama 同样可以，指向 `http://127.0.0.1:8001/v1` 即可；留空时回落 `LLM_*` 配置 |
 | `VISION_TIMEOUT_SECONDS` | 单张图片的分析超时，默认 90 秒 |
+| `VISION_MAX_SIDE` | 送模型前等比缩到的最大边长，默认 1600（token 成本按像素走） |
 | `ASR_ENABLED` | 是否允许语音转写，默认 `true`；未安装依赖时不影响其它功能 |
 | `ASR_MODEL` | Whisper 模型规格，默认 `small`；中文讲解词建议 `medium`，也可填本地模型目录 |
 | `ASR_LANGUAGE` | 语种，默认 `zh`；留空表示自动识别 |
