@@ -326,11 +326,18 @@ export interface VideoCapability {
   keyframes: boolean;
 }
 
+export interface VisionCapability {
+  available: boolean;
+  label: string;
+  hint: string;
+}
+
 export interface Capabilities {
   extractor: ExtractorCapability;
   ocr: OcrCapability;
   asr: AsrCapability;
   video: VideoCapability;
+  vision: VisionCapability;
 }
 
 export interface UnitList {

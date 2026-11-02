@@ -38,6 +38,7 @@ import {
   unitSummary,
   unitTopics,
   unitTypeLabels,
+  unitVision,
 } from "../lib/format";
 import type { BatchDetail, QualityIssue } from "../lib/types";
 
@@ -566,6 +567,7 @@ export function BatchDetailPage() {
                     const ocrConfidence = unitOcrConfidence(unit);
                     const ocrEngine = unitOcrEngine(unit);
                     const asrMeta = unitAsr(unit);
+                    const visionMeta = unitVision(unit);
                     return (
                       <details
                         key={unit.id}
@@ -612,6 +614,14 @@ export function BatchDetailPage() {
                                     : ""}
                                 </span>
                               )}
+                              {visionMeta && (
+                                <span
+                                  className="rounded-full border border-line px-2 py-0.5 text-[10px] text-muted"
+                                  title={`画面理解 · ${visionMeta.model || "视觉模型"}：${visionMeta.description}`}
+                                >
+                                  画面理解
+                                </span>
+                              )}
                             </span>
                             <span className="mt-1 block truncate text-[11px] text-muted">
                               {summary || truncate(unit.content.replace(/\n/g, " "), 110)}
@@ -620,6 +630,12 @@ export function BatchDetailPage() {
                           <span className="shrink-0 text-[10px] text-faint">{unit.confidence}%</span>
                         </summary>
                         <div className="ml-10 mt-3 rounded-[9px] bg-canvas/70 p-3.5">
+                          {visionMeta && ocrEngine && (
+                            <p className="mb-2.5 border-l-2 border-line pl-2.5 text-[11px] leading-relaxed text-muted">
+                              <span className="font-medium">画面理解（{visionMeta.model || "视觉模型"}生成，需核对）：</span>
+                              {visionMeta.description}
+                            </p>
+                          )}
                           {(topics.length > 0 || entities.length > 0) && (
                             <div className="mb-2.5 flex flex-wrap gap-1.5">
                               {topics.map((topic) => (

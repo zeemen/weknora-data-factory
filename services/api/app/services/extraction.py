@@ -12,7 +12,7 @@ from pptx import Presentation
 from pypdf import PdfReader
 
 from app.config import Settings
-from app.services import asr, ocr, unlimited_ocr, video
+from app.services import asr, ocr, unlimited_ocr, video, vision
 
 logger = logging.getLogger(__name__)
 
@@ -67,6 +67,9 @@ class ExtractedSection:
     # 语音转写的证据：引擎、模型、语种、平均置信度与这段时间区间。
     # Agent 引用时要能知道「这句是从录音里听出来的」，听错是可能的。
     asr: dict[str, Any] | None = None
+    # 视觉模型对整幅图的理解（kind/description/model）。描述是模型生成的，
+    # 只进 metadata 附注与界面展示，绝不混进可交付正文。
+    vision: dict[str, Any] | None = None
 
 
 def _clean(text: str) -> str:
@@ -353,6 +356,23 @@ def _ocr_pdf_pages(
     return {page: result for page, result in results}
 
 
+def _vision_note(
+    path: Path, settings: Settings | None, *, hint: str = ""
+) -> dict[str, Any] | None:
+    """让视觉模型看一眼整幅图。失败只记日志，绝不影响识别主流程。"""
+    if settings is None or not vision.describe_available(settings):
+        return None
+    client = vision.build_client(settings)
+    if client is None:
+        return None
+    try:
+        report = client.describe(path, hint=hint)
+    except vision.VisionError as exc:
+        logger.warning("视觉模型描述失败（忽略，不影响文字识别）：%s", exc)
+        return None
+    return vision.metadata_from(report)
+
+
 def _image_sections(path: Path, settings: Settings | None = None) -> list[ExtractedSection]:
     """整幅图片识别。展陈照片、教材翻拍页都走这条路。
 
@@ -362,6 +382,9 @@ def _image_sections(path: Path, settings: Settings | None = None) -> list[Extrac
     """
     cloud, cloud_error = _cloud_file_section(path, settings, kind_label="图片识别")
     if cloud is not None:
+        # 云端给了正文，视觉模型再补一张「图在画什么」的附注；
+        # 学科资料里公式之外的图形结构（辅助线、受力方向、装置连接）只有它能说清。
+        cloud.vision = _vision_note(path, settings, hint=cloud.title)
         return [cloud]
 
     if not _ocr_usable(settings):
@@ -390,19 +413,36 @@ def _image_sections(path: Path, settings: Settings | None = None) -> list[Extrac
 
     body = "\n\n".join(result.paragraphs())
     if not body:
+        # 图里捞不出字 ≠ 图没有价值：几何图、受力图、装置图常常只有零星标注。
+        # 视觉模型能给出整图描述时，把它作为低置信度的附注单元建出来，
+        # 明确标明「画面理解」，等人工确认后再决定要不要交付。
+        note = _vision_note(path, settings)
+        if note and note.get("kind") in {"diagram", "mixed"}:
+            description = str(note["description"]).strip()
+            first_sentence = description.split("。")[0]
+            return [
+                ExtractedSection(
+                    title=(first_sentence[:40] or path.stem) ,
+                    text=description,
+                    locator="画面理解（视觉模型描述，需人工确认）",
+                    confidence=min(60, int(note.get("confidence") or 55)),
+                    ocr=False,
+                    vision=note,
+                )
+            ]
         raise EmptyDocumentError(
             "图片中没有识别到文字。如果图片以插图为主，需要人工补充文字说明。"
         )
-    return [
-        ExtractedSection(
-            title=body.splitlines()[0][:80] or path.stem,
-            text=body,
-            locator=f"图片识别（{len(result.lines)} 行，丢弃 {result.dropped} 行低置信度内容）",
-            confidence=_ocr_confidence(result),
-            ocr=True,
-            ocr_confidence=result.mean_confidence,
-        )
-    ]
+    section = ExtractedSection(
+        title=body.splitlines()[0][:80] or path.stem,
+        text=body,
+        locator=f"图片识别（{len(result.lines)} 行，丢弃 {result.dropped} 行低置信度内容）",
+        confidence=_ocr_confidence(result),
+        ocr=True,
+        ocr_confidence=result.mean_confidence,
+    )
+    section.vision = _vision_note(path, settings, hint=section.title)
+    return [section]
 
 
 def _video_ocr_hint(settings: Settings | None) -> str:

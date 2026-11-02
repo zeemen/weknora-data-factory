@@ -32,6 +32,17 @@ class Settings(BaseSettings):
     llm_max_units: int = 120
     llm_temperature: float = 0.2
 
+    # 视觉模型（OpenAI 兼容的多模态 chat/completions）。用于看懂学科示意图：
+    # 几何图、受力图、实验装置这类「图里话不多」的资料，OCR 只能捞出零星标注，
+    # 视觉模型给的是整图的结构化描述。描述是模型生成的，只进待确认附注，
+    # 绝不混进可交付正文 —— 「正文永不改写」这条线不能破。
+    # 不单独配置时回落到 LLM_*（如果那个模型本身支持图片输入）。
+    vision_enabled: bool = False
+    vision_base_url: str = ""
+    vision_api_key: str = ""
+    vision_model: str = ""
+    vision_timeout_seconds: float = 90.0
+
     # 后台任务队列。默认异步：POST /process 立即返回，由进程内 worker 取任务执行，
     # 网页关掉、请求断开都不影响处理继续跑完。
     # JOB_INLINE=true 时退化为同步执行（测试和小脚本用，行为等同改造前）。

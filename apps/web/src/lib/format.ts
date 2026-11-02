@@ -108,6 +108,28 @@ export function unitSourceLabel(unit: {
   return engine === "unlimited-ocr" ? "云端识别" : "图片识别";
 }
 
+export interface VisionMeta {
+  model: string;
+  kind: string;
+  confidence: number;
+  description: string;
+}
+
+/** 视觉模型对整幅图的理解。描述是模型生成的，界面上要明示。 */
+export function unitVision(unit: { metadata_json?: Record<string, unknown> }): VisionMeta | null {
+  const value = unit.metadata_json?.vision;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  const description = typeof record.description === "string" ? record.description : "";
+  if (!description) return null;
+  return {
+    model: typeof record.model === "string" ? record.model : "",
+    kind: typeof record.kind === "string" ? record.kind : "mixed",
+    confidence: typeof record.confidence === "number" ? record.confidence : 0,
+    description,
+  };
+}
+
 export function unitTopics(unit: { metadata_json?: Record<string, unknown> }): string[] {
   const value = unit.metadata_json?.topics;
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];

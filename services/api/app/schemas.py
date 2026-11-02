@@ -361,11 +361,18 @@ class VideoCapability(BaseModel):
     keyframes: bool
 
 
+class VisionCapability(BaseModel):
+    available: bool
+    label: str
+    hint: str
+
+
 class CapabilitiesResponse(BaseModel):
     extractor: ExtractorCapability
     ocr: OcrCapability
     asr: AsrCapability
     video: VideoCapability
+    vision: VisionCapability
 
 
 class UnitListResponse(BaseModel):

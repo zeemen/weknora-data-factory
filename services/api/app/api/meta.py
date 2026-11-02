@@ -9,7 +9,7 @@ from app.catalog import (
 )
 from app.integrations.llm import LLMClient
 from app.schemas import CapabilitiesResponse
-from app.services import asr, ocr, unlimited_ocr, video
+from app.services import asr, ocr, unlimited_ocr, video, vision
 
 router = APIRouter(prefix="/meta", tags=["meta"])
 
@@ -118,4 +118,41 @@ def get_capabilities(request: Request) -> dict:
         "ocr": ocr_info,
         "asr": asr_info,
         "video": video_info,
+        "vision": _vision_capability(settings),
+    }
+
+
+def _vision_capability(settings) -> dict:
+    """视觉模型能不能看懂示意图。
+
+    几何图、受力图、实验装置这类「图里话不多」的资料，OCR 只能捞出零星
+    标注；视觉模型给出的是整图的结构化描述。描述是模型生成的，只进待确认
+    附注，不直接变成可交付正文。
+    """
+    client = vision.build_client(settings)
+    if client is not None:
+        return {
+            "available": True,
+            "label": f"画面理解 · {client.label}",
+            "hint": (
+                "示意图（几何图、受力图、实验装置图）会由视觉模型生成画面描述，"
+                "作为待确认的附注内容，需要人工核对后才交付。"
+            ),
+        }
+    if settings.vision_enabled:
+        return {
+            "available": False,
+            "label": "画面理解未配置",
+            "hint": (
+                "VISION_ENABLED=true，但缺少 VISION_BASE_URL / VISION_MODEL"
+                "（也没有可回落的 LLM_BASE_URL / LLM_MODEL）。"
+            ),
+        }
+    return {
+        "available": False,
+        "label": "画面理解未开启",
+        "hint": (
+            "配置 VISION_BASE_URL / VISION_MODEL 后，几何图、受力图、实验装置图"
+            "这类示意图会获得视觉模型的画面描述附注。"
+        ),
     }

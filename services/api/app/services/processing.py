@@ -591,6 +591,10 @@ def _process_asset(
             if section.asr:
                 # 同理：转写内容允许听错，交付后要能一眼看出这段来自录音的哪一秒。
                 metadata["asr"] = {**section.asr, "locator": section.locator}
+            if section.vision:
+                # 视觉模型对整幅图的理解。描述是模型生成的，必须随单元带着模型名，
+                # 让「这句话是谁说的」永远可以追溯。
+                metadata["vision"] = {**section.vision, "locator": section.locator}
             unit = KnowledgeUnit(
                 batch_id=batch.id,
                 asset_id=asset.id,
@@ -632,6 +636,26 @@ def _process_asset(
                     title="知识片段内容过短",
                     detail=_stub_detail(chunk, title),
                     suggestion="检查原文，必要时合并到相邻知识片段或忽略该片段。",
+                )
+                issue_count += 1
+
+            # 纯视觉描述的单元（图里捞不出文字、正文就是模型写的描述）必须人工确认：
+            # 它是整个管线里唯一「正文来自模型生成」的特例，交付前要有人看过。
+            if section.vision and not section.ocr and not section.asr:
+                _open_issue(
+                    session,
+                    batch,
+                    asset_id=asset.id,
+                    unit_id=unit.id,
+                    severity="warning",
+                    code="vision_description",
+                    title="画面理解内容待确认",
+                    detail=(
+                        "图片里没有识别到文字，这段正文是视觉模型对画面的描述"
+                        f"（模型：{section.vision.get('model')}）。"
+                        "描述可能与实际图形有出入，交付前请核对。"
+                    ),
+                    suggestion="对照原图核对描述，确认无误后标记已读；不准确的片段应忽略。",
                 )
                 issue_count += 1
 
