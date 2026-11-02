@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>本地部署测试环境 · 硬件与软件清单</title>
+<style>
+  :root {
+    --canvas: #f5f6f2; --surface: #ffffff; --line: #e2e3dd; --line-soft: #edeee8;
+    --ink: #1c1e1b; --muted: #6b6f68; --faint: #9aa09a;
+    --brand: #206b57; --brand-soft: #eef3f0; --warn: #8a5a12; --warn-soft: #fbf4e6;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--canvas); color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    font-size: 14px; line-height: 1.65; letter-spacing: -0.01em;
+  }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 48px 24px 96px; }
+  header { padding-bottom: 28px; border-bottom: 1px solid var(--line); }
+  .eyebrow { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint); margin: 0 0 10px; }
+  h1 { font-size: 24px; font-weight: 600; margin: 0 0 10px; letter-spacing: -0.02em; }
+  .lede { color: var(--muted); margin: 0; max-width: 64ch; }
+  h2 { font-size: 15px; font-weight: 600; margin: 44px 0 4px; padding-top: 22px; border-top: 1px solid var(--line-soft); }
+  h2 .n { display: inline-block; min-width: 20px; color: var(--faint); margin-right: 8px; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .sub { color: var(--muted); font-size: 13px; margin: 0 0 18px; }
+  p { margin: 0 0 12px; }
+  ul, ol { margin: 0 0 12px; padding-left: 20px; }
+  li { margin-bottom: 6px; }
+  .card { background: var(--surface); border: 1px solid var(--line); padding: 16px 18px; }
+  .stack .card { margin-bottom: -1px; }
+  .stack .card:first-child { border-radius: 8px 8px 0 0; }
+  .stack .card:last-child { border-radius: 0 0 8px 8px; margin-bottom: 12px; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; background: var(--brand-soft); color: var(--brand); padding: 1px 5px; border-radius: 4px; }
+  pre { margin: 8px 0 0; padding: 12px 14px; overflow-x: auto; background: var(--canvas); border: 1px solid var(--line-soft); border-radius: 6px; font-size: 12.5px; line-height: 1.7; }
+  pre code { background: none; color: var(--ink); padding: 0; }
+  .step { display: flex; gap: 12px; }
+  .i { flex: 0 0 22px; height: 22px; border-radius: 50%; background: var(--brand-soft); color: var(--brand); font-size: 11.5px; font-weight: 600; display: grid; place-items: center; margin-top: 3px; }
+  .b { flex: 1; min-width: 0; }
+  .b > :last-child { margin-bottom: 0; }
+  .expect { margin-top: 8px; padding: 8px 12px; border-left: 2px solid var(--brand); background: var(--brand-soft); border-radius: 0 6px 6px 0; font-size: 13px; color: #2c4f42; }
+  .note { margin-top: 8px; padding: 8px 12px; border-left: 2px solid var(--warn); background: var(--warn-soft); border-radius: 0 6px 6px 0; font-size: 13px; color: var(--warn); }
+  table { width: 100%; border-collapse: collapse; margin: 0 0 12px; font-size: 13px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
+  th { font-weight: 600; color: var(--muted); font-size: 12px; }
+  tr:last-child td { border-bottom: none; }
+  td.num, th.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .tag { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); background: var(--surface); white-space: nowrap; }
+  .tag.ok { border-color: #cfe0d6; color: var(--brand); background: var(--brand-soft); }
+  .tag.est { border-color: #e8dcc2; color: var(--warn); background: var(--warn-soft); }
+  footer { margin-top: 56px; padding-top: 20px; border-top: 1px solid var(--line); color: var(--faint); font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <p class="eyebrow">部署清单 · 本地测试环境</p>
+  <h1>一台机器，跑完「本地加工、成果上云」的整条链路</h1>
+  <p class="lede">这份清单可以直接拿去采购或开机验收。范围是<b>一个数据团队的本地测试环境</b>：本产品（加工台）＋ 本地 OCR ＋ 本地视觉模型 ＋ 一个 WeKnora 实例。括号里的数字标明是实测还是估算，估算值按官方文档与权重文件大小推得，实际以你们环境为准。</p>
+</header>
+
+<h2><span class="n">01</span>先选一台什么机器</h2>
+<p class="sub">三档，区别只在「视觉模型跑不跑在本地」。其余功能（切分、规则增强、交付、审核）三档完全一致。</p>
+<table>
+  <thead>
+    <tr><th>档位</th><th class="num">CPU / 内存</th><th class="num">GPU</th><th class="num">存储</th><th>适合</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><b>A 最小验证</b></td>
+      <td class="num">8 核 / 16 GB</td>
+      <td class="num">无</td>
+      <td class="num">256 GB SSD</td>
+      <td>纯文字资料（Word / Markdown / 有文字层 PDF）。本地 OCR 走 CPU 可用，视觉模型不启用或走云端。</td>
+    </tr>
+    <tr>
+      <td><b>B 推荐测试机</b></td>
+      <td class="num">16 核 / 32 GB<br />（全本地化建议 64 GB）</td>
+      <td class="num">1 × 24 GB 显存</td>
+      <td class="num">1 TB NVMe</td>
+      <td><b>本清单主推。</b>教材扫描页、几何/受力图、实验装置图都在本机识别与理解，原件不出内网。</td>
+    </tr>
+    <tr>
+      <td><b>C 团队共享</b></td>
+      <td class="num">32 核 / 128 GB</td>
+      <td class="num">1 × 48 GB 或 2 × 24 GB</td>
+      <td class="num">2 TB NVMe</td>
+      <td>2–3 条 Agent 产品线共用，多个数据团队并发上传与处理。</td>
+    </tr>
+  </tbody>
+</table>
+<div class="note">只有一台笔记本也要试：Apple Silicon（M2 Pro 及以上、24 GB 统一内存）可用 Ollama 跑 7B 视觉模型做演示，但 <code>faster-whisper</code> 依赖 CTranslate2，没有 MPS 加速，语音转写只能吃 CPU；容器内也拿不到 GPU。笔记本适合做<b>功能验证</b>，不适合做<b>产能评估</b>。</div>
+
+<h2><span class="n">02</span>硬件清单（B 档逐项）</h2>
+<p class="sub">按「够用且留余量」配，不追求顶配。逐项写了为什么是这个数，砍配置前先看理由。</p>
+<table>
+  <thead>
+    <tr><th>部件</th><th>规格</th><th>为什么是这个数</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>CPU</td>
+      <td>16 核 / 3.0 GHz 以上<br /><span class="tag">x86_64</span></td>
+      <td>WeKnora 的 docreader 容器内含 LibreOffice 与 Playwright，解析 PDF 时很吃核；再叠加本产品的 OCR 与切分。4 核是 WeKnora 单跑的底线，两个系统同机必须翻倍。</td>
+    </tr>
+    <tr>
+      <td>内存</td>
+      <td>32 GB 起，全本地化 64 GB<br /><span class="tag">DDR5 建议</span></td>
+      <td>WeKnora 标准部署建议 8 GB（官方），docreader 解析峰值再占 4–6 GB，PaddleOCR 推理 2–3 GB，Whisper small 1–2 GB，其余给系统与页缓存。32 GB 是可用的下限，不是舒适值。</td>
+    </tr>
+    <tr>
+      <td>GPU</td>
+      <td>1 × 24 GB 显存<br />RTX 4090 / L4 / A10 / A6000</td>
+      <td>视觉模型选 Qwen2.5-VL-7B 时，fp16 权重约 16 GB，剩 8 GB 给 KV cache 与图像编码。16 GB 卡改用 AWQ/int4 量化版（权重约 6 GB）同样能跑，只是长图退化更明显。</td>
+    </tr>
+    <tr>
+      <td>系统盘</td>
+      <td>200 GB NVMe</td>
+      <td>装系统、Docker 引擎与镜像。镜像本身不小：WeKnora 五服务合计约 8–12 GB <span class="tag est">估算</span>，本产品 API 镜像 265 MB <span class="tag ok">实测</span>、Web 62 MB <span class="tag ok">实测</span>。</td>
+    </tr>
+    <tr>
+      <td>数据盘</td>
+      <td>1 TB NVMe SSD</td>
+      <td>放 SQLite、WeKnora 的 Postgres 卷与 <code>/data/files</code>、上传原件与识别缓存。<b>不要用 NAS 或机械盘</b>：SQLite 单文件写与 Postgres 随机 IO 在网络上会明显拖慢，还容易触发任务锁超时。</td>
+    </tr>
+    <tr>
+      <td>网络</td>
+      <td>千兆内网；首次安装需出网</td>
+      <td>首次要拉镜像与模型权重（约 20–30 GB）。跑稳后把 <code>LOCAL_ONLY=true</code> 打开即可断外网运行；只有交付那一步需要能到 WeKnora。</td>
+    </tr>
+    <tr>
+      <td>电源</td>
+      <td>750 W 80Plus 金牌 + UPS</td>
+      <td>24 GB 显卡整机峰值 500 W 上下。UPS 不是为了优雅关机，是为了避免写库过程中断电——SQLite 与 Postgres 都怕这个。</td>
+    </tr>
+    <tr>
+      <td>机箱 / 散热</td>
+      <td>塔式或 2U，显卡位 ≥ 2 槽</td>
+      <td>视觉推理是持续负载，消费级涡轮卡在 2U 机箱里会降频；塔式三风扇更稳。</td>
+    </tr>
+  </tbody>
+</table>
+<p><b>云主机等价规格</b>（不想买机器时）：腾讯云 GN7i / 阿里云 gn7i，16 核 60 GB + A10 24 GB 单卡，系统盘 200 GB + 数据盘 500 GB ESSD。按需开机、按小时计费，适合两周试用到正式采购之间的过渡期。</p>
+
+<h2><span class="n">03</span>磁盘规划</h2>
+<p class="sub">1 TB 怎么切。前四项是固定的，剩下全部给知识库数据。</p>
+<table>
+  <thead>
+    <tr><th>用途</th><th class="num">占用</th><th>说明</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>操作系统 + Docker 引擎</td><td class="num">≈ 40 GB</td><td>Ubuntu Server 最小安装不到 10 GB，Docker 镜像与构建缓存是大头。</td></tr>
+    <tr><td>WeKnora 五服务镜像</td><td class="num">8–12 GB <span class="tag est">估算</span></td><td>docreader 含 LibreOffice 与 Playwright，是体积最大的一个。</td></tr>
+    <tr><td>本产品镜像（含 ocr + asr）</td><td class="num">2.5 GB <span class="tag est">估算</span></td><td>基础镜像 265 MB <span class="tag ok">实测</span>；加上 paddlepaddle / paddleocr / faster-whisper / av 后预计 2–2.5 GB。</td></tr>
+    <tr><td>PaddleOCR 模型</td><td class="num">133 MB <span class="tag ok">实测</span></td><td>缓存在 <code>data/ocr-cache/official_models/</code>，首次识别时自动下载。</td></tr>
+    <tr><td>Whisper small（int8）</td><td class="num">≈ 500 MB <span class="tag est">估算</span></td><td>换 <code>ASR_MODEL=medium</code> 约 1.5 GB，换 <code>large-v3</code> 约 3 GB。</td></tr>
+    <tr><td>Qwen2.5-VL-7B 视觉模型</td><td class="num">16 GB / 6 GB（量化）<span class="tag est">估算</span></td><td>放在数据盘，vLLM 或 Ollama 的模型目录下。</td></tr>
+    <tr><td>Embedding 模型（WeKnora 用）</td><td class="num">≈ 2.3 GB <span class="tag est">估算</span></td><td>如 bge-m3；走云端 embedding 则不需要。</td></tr>
+    <tr><td>知识库数据 + 备份</td><td class="num">剩余 ≈ 800 GB</td><td>单文件上限 <code>MAX_UPLOAD_MB=100</code>；备份按数据量两倍预留（<code>make backup</code> 产出 tar.gz）。</td></tr>
+  </tbody>
+</table>
+
+<h2><span class="n">04</span>软件清单</h2>
+<p class="sub">按安装顺序排。版本号是已验证或官方最低要求，不是「越新越好」。</p>
+<table>
+  <thead>
+    <tr><th>层</th><th>软件</th><th>版本</th><th>说明</th></tr>
+  </thead>
+  <tbody>
+    <tr><td rowspan="3">操作系统</td><td>Ubuntu Server LTS</td><td>22.04 / 24.04 <span class="tag ok">推荐</span></td><td>驱动与容器生态最省事；Rocky Linux 9 亦可。</td></tr>
+    <tr><td>macOS</td><td>14 及以上</td><td>仅开发与功能验证，Apple Silicon。</td></tr>
+    <tr><td>Windows</td><td>11 + WSL2</td><td>可行但多一层网络与文件系统开销，不推荐给测试机。</td></tr>
+    <tr><td rowspan="2">容器</td><td>Docker Engine</td><td>24 以上</td><td>WeKnora 官方最低 20.10；配 Compose v2.24+。</td></tr>
+    <tr><td>Docker Compose</td><td>v2.24 以上</td><td>本项目 compose 用了 <code>name:</code> 固定项目名与 <code>condition: service_healthy</code>，老版本会报错。</td></tr>
+    <tr><td rowspan="3">GPU 栈</td><td>NVIDIA Driver</td><td>550 以上</td><td>装完 <code>nvidia-smi</code> 能看到卡即算通过。</td></tr>
+    <tr><td>CUDA Runtime</td><td>12.4</td><td>由容器带入，宿主机只需驱动，不必装完整 CUDA Toolkit。</td></tr>
+    <tr><td>nvidia-container-toolkit</td><td>1.16 以上</td><td>没有它 <code>--gpus all</code> 会直接失败；装完重启 Docker。</td></tr>
+    <tr><td>本产品</td><td>知识加工台（api + web）</td><td>本仓库 <code>main</code></td><td><code>docker compose up -d --build</code>；<code>API_EXTRAS=ocr,asr</code> 才会带识别与转写。</td></tr>
+    <tr><td rowspan="2">知识库</td><td>WeKnora</td><td>v0.9.x</td><td>标准 compose 五服务：frontend / app / docreader / Postgres（ParadeDB）/ Redis。交付只调官方 API，不改它的库。</td></tr>
+    <tr><td>可选：Lite 单二进制</td><td>同版本</td><td>SQLite + 内存队列，个人或极低资源环境；与标准部署数据不通用，别在测试中途切换。</td></tr>
+    <tr><td rowspan="2">推理</td><td>vLLM</td><td>0.8 以上</td><td>首选：吞吐高、OpenAI 兼容。单卡就是单进程，本项目视觉客户端已按单卡串行加锁。</td></tr>
+    <tr><td>Ollama</td><td>0.5 以上</td><td>更省事，适合演示机；并发能力弱，批量跑教材会明显慢。</td></tr>
+    <tr><td>模型</td><td>Qwen2.5-VL-7B-Instruct</td><td>—</td><td>中文试卷与教材插图理解稳定。备选 GLM-4V、InternVL2.5；接口只要是 OpenAI 兼容的 <code>chat/completions</code> 且支持 <code>image_url</code>。</td></tr>
+    <tr><td rowspan="2">可选云端</td><td>百度智能云 OCR</td><td>Unlimited-OCR 2</td><td>只在 <code>OCR_ENGINE=local_first</code> 的「按页升级」里用：本地读不好公式、表格的页才送云端。</td></tr>
+    <tr><td>云端大模型</td><td>OpenAI 兼容</td><td>不配本地 GPU 时用来做分类与摘要；<code>LOCAL_ONLY=true</code> 会一并禁掉。</td></tr>
+    <tr><td>工具</td><td>git 2.x / make / curl / tar</td><td>—</td><td><code>make</code> 是本项目的统一入口：<code>make backup</code>、<code>make restore</code>、<code>make check-ocr</code>。</td></tr>
+    <tr><td>浏览器</td><td>Chrome / Edge</td><td>最近两个大版本</td><td>加工台用到较新的 CSS 与原生 WebSocket，太旧的浏览器会出现布局错乱。</td></tr>
+  </tbody>
+</table>
+<div class="note">不需要买的东西：<b>Redis / Celery</b>（本产品用数据库当队列）、<b>系统级 ffmpeg</b>（PyAV 自带解码器）、<b>PyTorch</b>（faster-whisper 走 CTranslate2，省约 2 GB）。</div>
+
+<h2><span class="n">05</span>端口与地址</h2>
+<p class="sub">同机部署最容易出事的不是性能，是端口撞车。这张表建议贴在机箱上。</p>
+<table>
+  <thead>
+    <tr><th class="num">端口</th><th>归属</th><th>对外</th><th>说明</th></tr>
+  </thead>
+  <tbody>
+    <tr><td class="num">80</td><td>WeKnora 前端</td><td>是</td><td>与 nginx 默认端口同号，同机不能再放第二个 web。</td></tr>
+    <tr><td class="num">8080</td><td>WeKnora app</td><td>是</td><td>本产品因此默认走 8090，不要改回 8080。</td></tr>
+    <tr><td class="num">50051</td><td>WeKnora docreader</td><td>否</td><td>gRPC，仅容器网络内部。</td></tr>
+    <tr><td class="num">5432 / 6379</td><td>WeKnora Postgres / Redis</td><td>否</td><td>千万别映射到宿主机，库里是明文知识内容。</td></tr>
+    <tr><td class="num">8090</td><td>本产品 web</td><td>是</td><td>用户实际访问的界面；反代到容器内 80。</td></tr>
+    <tr><td class="num">8000</td><td>本产品 api</td><td>视情况</td><td>前端经反代调用；<code>GET /api/v1/units</code> 是给 Agent 的只读出口。</td></tr>
+    <tr><td class="num">8001</td><td>vLLM（视觉 / 大模型）</td><td>局域网</td><td>填进 <code>VISION_BASE_URL=http://127.0.0.1:8001/v1</code>。</td></tr>
+    <tr><td class="num">11434</td><td>Ollama</td><td>局域网</td><td>用 Ollama 时的默认端口。</td></tr>
+  </tbody>
+</table>
+
+<h2><span class="n">06</span>装完怎么验（六步）</h2>
+<div class="stack">
+  <div class="card">
+    <div class="step"><div class="i">1</div><div class="b">
+      <p>驱动到位：</p>
+      <pre><code>nvidia-smi        # 能看到显卡型号与显存，Driver 550+</code></pre>
+    </div></div>
+  </div>
+  <div class="card">
+    <div class="step"><div class="i">2</div><div class="b">
+      <p>容器能拿到卡（这一步最常漏）：</p>
+      <pre><code>docker run --rm --gpus all nvidia/cuda:12.4.1-base-ubuntu22.04 nvidia-smi</code></pre>
+      <div class="expect">容器里也能打印出显卡信息。失败通常是没装 nvidia-container-toolkit 或没重启 Docker。</div>
+    </div></div>
+  </div>
+  <div class="card">
+    <div class="step"><div class="i">3</div><div class="b">
+      <p>先起 WeKnora（它比较重，先让它把数据库和 docreader 稳稳跑起来）：</p>
+      <pre><code>cd /opt/weknora &amp;&amp; docker compose up -d
+curl -s --noproxy '*' -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8080/health</code></pre>
+      <div class="expect">返回 200。首次启动要建库、下模型，给 5 分钟。</div>
+    </div></div>
+  </div>
+  <div class="card">
+    <div class="step"><div class="i">4</div><div class="b">
+      <p>再起视觉模型：</p>
+      <pre><code>vllm serve Qwen/Qwen2.5-VL-7B-Instruct --port 8001 \
+  --max-model-len 8192 --limit-mm-per-prompt image=4</code></pre>
+      <div class="expect">日志出现 <code>Uvicorn running on http://0.0.0.0:8001</code>。启动时显存不够会直接报 OOM，把 <code>--gpu-memory-utilization 0.85</code> 调低再试。</div>
+    </div></div>
+  </div>
+  <div class="card">
+    <div class="step"><div class="i">5</div><div class="b">
+      <p>起本产品（带识别与转写）：</p>
+      <pre><code>cd /opt/zhishi &amp;&amp; cp .env.example .env
+# 改 BOOTSTRAP_EMAIL / BOOTSTRAP_PASSWORD / DEMO_LOGIN_ENABLED=false
+API_EXTRAS=ocr,asr docker compose up -d --build</code></pre>
+      <div class="expect">两个容器都 healthy，浏览器打开 <code>http://机器IP:8090</code> 能登录。</div>
+    </div></div>
+  </div>
+  <div class="card">
+    <div class="step"><div class="i">6</div><div class="b">
+      <p>确认「谁在加工」——这是整份清单的验收点：</p>
+      <pre><code>curl -s --noproxy '*' -b jar -c jar -X POST http://127.0.0.1:8000/api/v1/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"admin@你的域名","password":"你的口令"}'
+curl -s --noproxy '*' -b jar http://127.0.0.1:8000/api/v1/meta/capabilities</code></pre>
+      <div class="expect">返回里 <code>compute</code> 汇总应为「本地加工」，<code>ocr.location</code>、<code>vision.location</code> 均为 <code>local</code>。若显示 <code>cloud</code>，说明 <code>VISION_BASE_URL</code> 指到了公网，原件正在出内网。</div>
+    </div></div>
+  </div>
+</div>
+
+<h2><span class="n">07</span>必改的配置项</h2>
+<p class="sub">只列会影响验收与安全的。其余项保持默认。</p>
+<table>
+  <thead>
+    <tr><th>变量</th><th>建议值</th><th>为什么</th></tr>
+  </thead>
+  <tbody>
+    <tr><td class="mono">BOOTSTRAP_EMAIL / BOOTSTRAP_PASSWORD</td><td>换成真实管理员</td><td>默认口令 <code>zhishi-2026</code> 是公开的，测试机同网段任何人都能进。</td></tr>
+    <tr><td class="mono">DEMO_LOGIN_ENABLED</td><td><code>false</code></td><td>关掉一键演示登录。</td></tr>
+    <tr><td class="mono">COOKIE_SECURE</td><td>上 HTTPS 后 <code>true</code></td><td>内网 HTTP 阶段保持 <code>false</code>，否则登录态写不进去。</td></tr>
+    <tr><td class="mono">OCR_ENGINE</td><td><code>local_first</code></td><td>本地先识别，只有读不好的页才按页升级云端；纯本地就配 <code>paddle</code>。</td></tr>
+    <tr><td class="mono">LOCAL_ONLY</td><td>敏感资料 <code>true</code></td><td>硬闸：云端 OCR、视觉、大模型一律不发请求，界面上如实标「已跳过」。</td></tr>
+    <tr><td class="mono">VISION_BASE_URL / VISION_MODEL</td><td><code>http://127.0.0.1:8001/v1</code> / 模型名</td><td>指向本机 vLLM。客户端会自动绕开 <code>HTTP_PROXY</code>，并把图缩到 1600 长边再送模型。</td></tr>
+    <tr><td class="mono">LLM_BASE_URL / LLM_MODEL</td><td>本机或内网模型</td><td>不配则退回规则抽取，批次照常能跑完，只是摘要与关系弱一些。</td></tr>
+    <tr><td class="mono">WEKNORA_BASE_URL / WEKNORA_API_KEY / WEKNORA_DEFAULT_KB_ID</td><td>指向本机 WeKnora</td><td>不填则走演示模式：成果在页面里看得见，但不会真正写进知识库。</td></tr>
+    <tr><td class="mono">MAX_UPLOAD_MB</td><td><code>100</code>（默认）</td><td>教材扫描件常在 30–80 MB，超过要在反代与容器两侧同时放宽。</td></tr>
+    <tr><td class="mono">ASR_MODEL / ASR_DEVICE</td><td><code>small</code> / <code>cpu</code></td><td>CPU int8 够跑 90 分钟音频；有显卡可改 <code>cuda</code>，但容器内需装 CTranslate2 的 CUDA 库。</td></tr>
+  </tbody>
+</table>
+
+<h2><span class="n">08</span>这台机器上最容易踩的八个坑</h2>
+<ol>
+  <li><b>代理把本机模型挡在外面。</b>机器上设了 <code>HTTP_PROXY</code> 时，代理够不到 <code>127.0.0.1</code>，表现为「模型明明起着却连不上」。本项目客户端对回环与内网地址已强制 <code>trust_env=False</code>；但 <b>构建镜像时要显式清空代理</b>，否则 pip 必挂。</li>
+  <li><b>端口 80 / 8080 撞车。</b>WeKnora 占着这两个，本产品默认 8090 就是为此。改端口只改冒号左边。</li>
+  <li><b>SQLite 单写者。</b>测试环境够用；多人长时间并发上传时会出现写锁等待。真要多人长期用，把 <code>DATABASE_URL</code> 换成 PostgreSQL。</li>
+  <li><b>显存被并发推理打爆。</b>视觉客户端已按单卡串行加锁；如果自己又开一路脚本直连 vLLM，OOM 会先打在这台机器上。</li>
+  <li><b>把数据库放在 NAS 上。</b>SQLite 与 Postgres 的随机 IO 走网络会拖出任务锁超时（默认 600 秒），表现为任务莫名卡在 running。</li>
+  <li><b>磁盘写满。</b>到 90% 以后 SQLite 写入会直接失败，而界面只显示「处理失败」。给数据盘留足 20% 余量。</li>
+  <li><b>中文目录名。</b>compose 默认拿目录名做项目名，中文会直接报错起不来；本项目已固定项目名，自己写 compose 时注意。</li>
+  <li><b>以为装了 ocr 就有识别能力。</b>构建参数没传 <code>API_EXTRAS=ocr</code> 时，镜像里没有识别组件，界面会如实显示「当前无法处理」——这不是 bug，是能力探测在工作。</li>
+</ol>
+
+<h2><span class="n">09</span>明确不在清单里的东西</h2>
+<ul>
+  <li><b>多机分布式与 K8s</b>：本产品是单机自托管形态，SQLite 单文件单写者，没有做水平扩展。C 档是「更强的单机」，不是集群。</li>
+  <li><b>ARM GPU（如 Jetson）</b>：未验证。ARM CPU 可以跑，但容器镜像与 PaddlePaddle 预编译包的匹配要另行验证。</li>
+  <li><b>HTTPS 与证书</b>：清单只到内网 HTTP。对外提供服务必须加反代与证书，并把 <code>COOKIE_SECURE</code> 打开。</li>
+  <li><b>镜像仓库</b>：目前是本地构建，没有私有 registry，也没有离线安装包。断网环境需要提前在有网机器上 <code>docker save</code> 带过去。</li>
+  <li><b>监控与告警</b>：只有容器 healthcheck 与批次任务状态，没有 Prometheus / 日志聚合。</li>
+</ul>
+
+<footer>
+  数字出处：<span class="tag ok">实测</span> 取自本机 macOS 开发环境与容器构建记录；<span class="tag est">估算</span> 按官方文档最低要求与模型权重大小推算，未经目标机器验证。WeKnora 的 4 核 8 GB、50 GB 磁盘为官方安装文档建议值，启用 Milvus / OpenSearch / Langfuse 等可选组件需相应加内存。<br />
+  对应版本：知识加工台 <code>main</code> 分支；WeKnora v0.9.x。
+</footer>
+
+</div>
+</body>
+</html>
