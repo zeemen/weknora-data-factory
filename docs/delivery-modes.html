@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>产品的两种交付形态</title>
+<style>
+  :root {
+    --canvas: #f5f6f2; --surface: #ffffff; --line: #e2e3dd; --line-soft: #edeee8;
+    --ink: #1c1e1b; --muted: #6b6f68; --faint: #9aa09a;
+    --brand: #206b57; --brand-soft: #eef3f0;
+    /* 图内变量映射到文档配色，SVG 里直接复用 --color-* 命名 */
+    --color-background-primary: var(--surface);
+    --color-background-secondary: var(--canvas);
+    --color-border-secondary: #d7d9d1;
+    --color-border-tertiary: var(--line);
+    --color-text-primary: var(--ink);
+    --color-text-secondary: var(--muted);
+    --color-text-tertiary: var(--faint);
+    --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--canvas); color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 14px; line-height: 1.65; letter-spacing: -0.01em;
+  }
+  .wrap { max-width: 780px; margin: 0 auto; padding: 48px 24px 96px; }
+  header { padding-bottom: 24px; border-bottom: 1px solid var(--line); }
+  .eyebrow { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint); margin: 0 0 10px; }
+  h1 { font-size: 23px; font-weight: 600; margin: 0 0 10px; letter-spacing: -0.02em; }
+  .lede { color: var(--muted); margin: 0; max-width: 62ch; }
+  .figure { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 18px 16px 10px; margin: 24px 0 8px; }
+  .cap { color: var(--faint); font-size: 12px; margin: 0 0 20px; }
+  p { margin: 0 0 12px; }
+  ul { margin: 0 0 12px; padding-left: 20px; }
+  li { margin-bottom: 6px; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; background: var(--brand-soft); color: var(--brand); padding: 1px 5px; border-radius: 4px; }
+  b { font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <p class="eyebrow">交付形态</p>
+  <h1>产品的两种交付形态</h1>
+  <p class="lede">产品本体以容器化 Web 应用自托管交付；知识成果不产出文件包，而是以「正文 + 属性元数据 + 来源定位」写入 WeKnora 知识库，再由 Agent 产品检索使用。</p>
+</header>
+
+<div class="figure">
+  <svg viewBox="0 0 680 392" width="100%" role="img" aria-label="两种交付形态示意图">
+    <title>产品的两种交付形态</title>
+    <desc>产品本体以容器化 Web 应用自托管交付，知识成果以文档形式写入 WeKnora 知识库再供 Agent 检索。</desc>
+    <defs>
+      <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      </marker>
+    </defs>
+
+    <rect x="40" y="40" width="600" height="120" rx="20" fill="var(--color-background-secondary)" stroke="var(--color-border-tertiary)" stroke-width="0.5"/>
+    <text x="60" y="64" font-family="var(--font-sans)" font-size="14" font-weight="500" fill="var(--color-text-primary)" dominant-baseline="central">交付物一 · 产品本体：一套容器，客户自己托管</text>
+
+    <rect x="60" y="80" width="170" height="52" rx="8" fill="var(--color-background-primary)" stroke="var(--color-border-secondary)" stroke-width="0.5"/>
+    <text x="145" y="98" font-family="var(--font-sans)" font-size="13" font-weight="500" text-anchor="middle" fill="var(--color-text-primary)" dominant-baseline="central">api 服务</text>
+    <text x="145" y="116" font-family="var(--font-sans)" font-size="12" text-anchor="middle" fill="var(--color-text-secondary)" dominant-baseline="central">8000 · 解析与任务队列</text>
+
+    <rect x="245" y="80" width="170" height="52" rx="8" fill="var(--color-background-primary)" stroke="var(--color-border-secondary)" stroke-width="0.5"/>
+    <text x="330" y="98" font-family="var(--font-sans)" font-size="13" font-weight="500" text-anchor="middle" fill="var(--color-text-primary)" dominant-baseline="central">web 工作台</text>
+    <text x="330" y="116" font-family="var(--font-sans)" font-size="12" text-anchor="middle" fill="var(--color-text-secondary)" dominant-baseline="central">8090 · 单页界面</text>
+
+    <rect x="430" y="80" width="190" height="52" rx="8" fill="var(--color-background-primary)" stroke="var(--color-border-secondary)" stroke-width="0.5"/>
+    <text x="525" y="98" font-family="var(--font-sans)" font-size="13" font-weight="500" text-anchor="middle" fill="var(--color-text-primary)" dominant-baseline="central">data 卷</text>
+    <text x="525" y="116" font-family="var(--font-sans)" font-size="12" text-anchor="middle" fill="var(--color-text-secondary)" dominant-baseline="central">库 · 上传件 · 缓存</text>
+
+    <line x1="340" y1="160" x2="340" y2="196" stroke="var(--color-text-secondary)" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+    <rect x="170" y="200" width="340" height="56" rx="8" fill="var(--color-background-primary)" stroke="#1D9E75" stroke-width="0.5"/>
+    <text x="340" y="219" font-family="var(--font-sans)" font-size="14" font-weight="500" text-anchor="middle" fill="var(--color-text-primary)" dominant-baseline="central">交付物二 · WeKnora 知识库</text>
+    <text x="340" y="237" font-family="var(--font-sans)" font-size="12" text-anchor="middle" fill="var(--color-text-secondary)" dominant-baseline="central">正文 + 属性元数据 + 来源定位</text>
+
+    <line x1="340" y1="256" x2="340" y2="286" stroke="var(--color-text-secondary)" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+    <rect x="170" y="290" width="340" height="56" rx="8" fill="var(--color-background-secondary)" stroke="var(--color-border-secondary)" stroke-width="0.5"/>
+    <text x="340" y="309" font-family="var(--font-sans)" font-size="14" font-weight="500" text-anchor="middle" fill="var(--color-text-primary)" dominant-baseline="central">Agent 产品</text>
+    <text x="340" y="327" font-family="var(--font-sans)" font-size="12" text-anchor="middle" fill="var(--color-text-secondary)" dominant-baseline="central">检索 · 问答 · 讲解</text>
+
+    <text x="340" y="372" font-family="var(--font-sans)" font-size="12" text-anchor="middle" fill="var(--color-text-tertiary)" dominant-baseline="central">中台不产出文件包，也不保存 Chunk 与向量</text>
+  </svg>
+</div>
+<p class="cap">交付物一占容器与数据卷；交付物二是知识本身，落在客户自己的 WeKnora 实例里。</p>
+
+<p><b>交付物一：产品本体。</b>一个 <code>docker compose up</code> 起 api（<code>:8000</code>）与 web（<code>:8090</code>，避开 WeKnora 的 80 与 8080），一个 <code>knowledge_data</code> 卷存 <code>app.db</code>、上传原件与识别缓存，一个 <code>.env</code> 是全部配置。不做 SaaS、不做桌面端、不做插件。</p>
+
+<p><b>交付物二：知识成果。</b>调 WeKnora 官方 <code>POST /knowledge/manual</code> 写入正文、属性元数据与来源定位；本地只留外部 ID 映射与交付记录，可随时 <code>revoke</code> 撤回。因此中台自己<b>不保存 Chunk 与向量</b>，也不与 WeKnora 争索引与检索的职责。</p>
+
+<ul>
+  <li>Agent 侧有两条读取面：WeKnora 自身的检索与问答，以及中台 <code>GET /api/v1/units</code> 只读 JSON 供溯源。</li>
+  <li>同一份资料改版后重新交付，未变段落直接复用上轮单元，旧单元标记「已被取代」而非删除。</li>
+</ul>
+
+</div>
+</body>
+</html>
