@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>样本研究 · 紫微斗数开源排盘引擎的架构与知识库数据逻辑</title>
+<style>
+  :root {
+    --canvas: #f5f6f2; --surface: #ffffff; --line: #e2e3dd; --line-soft: #edeee8;
+    --ink: #1c1e1b; --muted: #6b6f68; --faint: #9aa09a;
+    --brand: #206b57; --brand-soft: #eef3f0; --warn: #8a5a12; --warn-soft: #fbf4e6;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--canvas); color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    font-size: 14px; line-height: 1.65; letter-spacing: -0.01em;
+  }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 48px 24px 96px; }
+  header { padding-bottom: 28px; border-bottom: 1px solid var(--line); }
+  .eyebrow { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint); margin: 0 0 10px; }
+  h1 { font-size: 24px; font-weight: 600; margin: 0 0 10px; letter-spacing: -0.02em; }
+  .lede { color: var(--muted); margin: 0; max-width: 64ch; }
+  h2 { font-size: 15px; font-weight: 600; margin: 44px 0 4px; padding-top: 22px; border-top: 1px solid var(--line-soft); }
+  h2 .n { display: inline-block; min-width: 20px; color: var(--faint); margin-right: 8px; font-weight: 500; font-variant-numeric: tabular-nums; }
+  h3 { font-size: 13.5px; font-weight: 600; margin: 22px 0 8px; }
+  .sub { color: var(--muted); font-size: 13px; margin: 0 0 18px; }
+  p { margin: 0 0 12px; }
+  ul, ol { margin: 0 0 12px; padding-left: 20px; }
+  li { margin-bottom: 6px; }
+  .card { background: var(--surface); border: 1px solid var(--line); padding: 16px 18px; }
+  .stack .card { margin-bottom: -1px; }
+  .stack .card:first-child { border-radius: 8px 8px 0 0; }
+  .stack .card:last-child { border-radius: 0 0 8px 8px; margin-bottom: 12px; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; background: var(--brand-soft); color: var(--brand); padding: 1px 5px; border-radius: 4px; }
+  pre { margin: 8px 0 0; padding: 12px 14px; overflow-x: auto; background: var(--canvas); border: 1px solid var(--line-soft); border-radius: 6px; font-size: 12.5px; line-height: 1.7; }
+  pre code { background: none; color: var(--ink); padding: 0; }
+  .expect { margin-top: 8px; padding: 8px 12px; border-left: 2px solid var(--brand); background: var(--brand-soft); border-radius: 0 6px 6px 0; font-size: 13px; color: #2c4f42; }
+  .note { margin-top: 8px; padding: 8px 12px; border-left: 2px solid var(--warn); background: var(--warn-soft); border-radius: 0 6px 6px 0; font-size: 13px; color: var(--warn); }
+  table { width: 100%; border-collapse: collapse; margin: 0 0 12px; font-size: 13px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
+  th { font-weight: 600; color: var(--muted); font-size: 12px; }
+  tr:last-child td { border-bottom: none; }
+  td.num, th.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .tag { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); background: var(--surface); white-space: nowrap; }
+  .tag.ok { border-color: #cfe0d6; color: var(--brand); background: var(--brand-soft); }
+  .tag.est { border-color: #e8dcc2; color: var(--warn); background: var(--warn-soft); }
+  footer { margin-top: 56px; padding-top: 20px; border-top: 1px solid var(--line); color: var(--faint); font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <p class="eyebrow">样本研究 · 2026-11-06</p>
+  <h1>一个「把知识库预先展开成语料」的样本</h1>
+  <p class="lede">对象：<a href="https://github.com/Renhuai123/ziwei-doushu">Renhuai123/ziwei-doushu</a>（紫微斗数开源排盘引擎）与 Release <a href="https://github.com/Renhuai123/ziwei-doushu/releases/tag/v3.0-samples">v3.0-samples</a>。本文只做架构与数据逻辑分析，结论分为<b>代码可核验</b>与<b>依据文档推断</b>两类，后者逐条标明。目的：为知识库供应链中台找可借鉴的工程做法。</p>
+</header>
+
+<h2><span class="n">01</span>一句话结论：与我们正好是相反的两种范式</h2>
+<p>这个仓库不是「知识库产品」，而是<b>一个确定性知识生成器</b>：把一套结构化的命理规则库，套到穷举出来的输入空间上，批量算出 51.8 万份「输入 → 输出」成品语料。它不建索引、不做检索、不做向量，也不加工外部资料。</p>
+<table>
+  <thead><tr><th></th><th>紫微斗数样本</th><th>知识库供应链中台</th></tr></thead>
+  <tbody>
+    <tr><td><b>知识从哪来</b></td><td>规则库 + 断语库<b>生成</b></td><td>外部资料<b>抽取</b>，原文逐句可回溯</td></tr>
+    <tr><td><b>数据形态</b></td><td>输入空间 × 知识库 = 成品语料</td><td>资料 → 知识单元 → 交付 WeKnora</td></tr>
+    <tr><td><b>模型角色</b></td><td>生成过程不经 AI，同一输入恒得同一输出</td><td>模型只补短板，正文永不改写</td></tr>
+    <tr><td><b>质量保障</b></td><td>金标准盘回归 + 逐字考据</td><td>低置信度人工确认 + 证据子串校验</td></tr>
+    <tr><td><b>交付物</b></td><td>可下载的数据集（Release 资产）</td><td>调 WeKnora API 写入知识文档</td></tr>
+  </tbody>
+</table>
+<p class="expect">正因为相反，它最值得学的不是「怎么做 RAG」，而是<b>知识的分层管理、来源定位精度、版本冻结与发布工程</b>——这四件事恰好是我们目前的薄弱环节。</p>
+
+<h2><span class="n">02</span>产品架构：极薄的一层前端，加上刻意留白的后端</h2>
+<table>
+  <thead><tr><th>层</th><th>实现</th><th>边界</th></tr></thead>
+  <tbody>
+    <tr><td>框架</td><td>Next.js 16 App Router + TypeScript + Tailwind（v3 tag 时是 Next.js 14）</td><td>纯 SSR / 静态站点</td></tr>
+    <tr><td>计算</td><td><code>lib/ziwei/</code> 排盘引擎，基于 iztro + lunar-javascript，<b>在浏览器里跑</b></td><td>不需要 API Key、不需要服务端</td></tr>
+    <tr><td>数据</td><td>古籍、格局规则、语料全部以 TS 常量 / JSON 静态打包进代码</td><td><b>零数据库、零网络请求、零检索服务</b></td></tr>
+    <tr><td>读取</td><td><code>lib/classics/index.ts</code> 子串全文搜索；<code>generateStaticParams</code> 生成知识页静态路由</td><td>无分词、无向量</td></tr>
+    <tr><td>API</td><td>开源版<b>没有 app/api 目录</b>；<code>/api/interpret</code>、<code>/api/heming</code> 只留提示</td><td>线上商业版闭源</td></tr>
+  </tbody>
+</table>
+<p>仓库里最值得注意的设计是<b>开源边界划在「内容」而不是「代码」上</b>：排盘算法、古籍原文、格局规则、语料、Demo 界面全部开放；上万行的断语库 <code>lib/ziwei/db-analysis.ts</code> 被替换成空对象占位（<code>STAR_DB = {}</code>），于是知识页能跑框架、却生成 0 条详情路由。<b>同一份引擎，内容层一换就是商业版</b>——README 第六章给了对照：排盘页 Demo 75 行 / 线上 1227 行，解读面板 467 行 / 5088 行。</p>
+<div class="note">这个切法对本产品的启示：引擎与内容解耦后，「换一套行业知识模板」不需要改管线。我们的处理模板目前是按行业硬编码在后端，未来如果开放模板市场，可以借鉴这种「内容可插拔、引擎不动」的边界。</div>
+
+<h2><span class="n">03</span>知识库数据逻辑：同一套知识，六种形态</h2>
+<p class="sub">这是整个样本最有价值的部分。它把「知识」按用途拆成六层，每层有独立载体、独立消费方、独立许可。</p>
+<div class="stack">
+  <div class="card"><b>① 公版古籍原文层</b> · <code>lib/classics/data/*.ts</code><br /><span class="mono">Book → Chapter → Paragraph{ id, idx, text, niNote? }</span>；骨髓赋、紫微斗数全集、全书。静态打包进内存，靠 <code>paragraphId</code> 锚点跳转与子串搜索。<b>Public Domain</b>。</div>
+  <div class="card"><b>② 口述原话层</b> · <code>docs/tianji-ziwei/</code><br />1848 条（14 讲 1808 + 补充 29 + 11），<b>Markdown 人读 + entries.jsonl 机器读双形态</b>。字段 <span class="mono">book / h2 / h3 / quote / section / t_hms / bvid / part</span>；每条带 B 站视频时间码，点开跳到那一秒；字幕错字写「已按裁决改正」，讲解笔误写「勘误」且原话照留；末尾挂十一册主题路径（如「主星 › 紫微 · 定性」）。<b>CC BY-NC-SA，不可商用</b>。</div>
+  <div class="card"><b>③ 可执行规则层</b> · <code>lib/ziwei/</code><br /><code>constants</code> 星曜常量、<code>sihua</code> 四化表、<code>patterns.ts</code> 1100+ 行格局规则（每条带 <span class="mono">required / bonus / breaking / source</span> 三层条件与古籍出处）、<code>school-data</code> 流派开关、<code>true-solar-time</code> / <code>dst-cn</code> 校正。这是<b>可以直接执行的知识</b>：输入出生信息，输出 12 宫、五行局、四化、大限。<b>MIT</b>。</div>
+  <div class="card"><b>④ 断语内容层</b> · <code>db-analysis.ts</code>（<b>闭源</b>）<br />14 主星 × 13 主题语境，每条四段式：一句话定调 / 核心论断 / 命盘依据 / 经典出处。线上是上万行；开源版置空。它是把 ③ 的「盘」翻译成「人话」的知识，也是数据集里那 2 万字的来源。</div>
+  <div class="card"><b>⑤ 派生知识页层</b> · <code>lib/seo/knowledge.ts</code><br />14 主星 × 13 主题 = 182 个静态 URL，从 ④ 派生，用于内容分发与 SEO。<span class="tag est">口径差异</span> README 4.4 写「14 主星 × 12 宫位」，代码是 13 个 topic——因为 overview 与 personality 都映射到命宫，<b>主题 ≠ 宫位</b>。</div>
+  <div class="card"><b>⑥ 成品数据集层</b> · Releases<br />v3.0 51.8 万盘样本、v4.0 67.5 万盘 × 13 维。由 ③ + ④ 批量物化而成，是「知识库 × 输入空间」的结果。<b>CC BY 4.0，可商用，需署名</b>。</div>
+</div>
+<p class="expect"><b>可借鉴的核心：</b>同一份知识同时以「原文 / 带时间码的原话 / 可执行规则 / 面向读者的论断 / 静态页 / 训练语料」六种形态存在，且许可分层精确到目录。我们目前只有「知识单元」一种形态，跨产品线共享时缺少「这条知识的权利标签与原始出处定位」。</p>
+
+<h2><span class="n">04</span>v3.0-samples 的数据集是怎么生成的</h2>
+<p class="sub">先说清一件事：<b>仓库里没有生成脚本</b>。我核对了 tag <code>1f927d0</code> 的完整文件树，只有排盘引擎和前端，没有 scripts / export / generator；<code>db-analysis.ts</code> 在 v3 时也不存在。所以下面的生成链路是<b>依据 README、字段定义与数据集结构推断</b>，不是读代码读出来的。</p>
+
+<h3>4.1 推断的生成链路</h3>
+<pre><code>① 穷举输入空间   1924–1983（一个甲子60年）× 12月 × 每月1–30日 × 12时辰 × 2性别
+                  = 518,400 个 birthInfo
+② 逐条排盘       喂给 v3 排盘引擎 → 12宫 / 五行局 / 主星 / 四化 / 格局 / 大限
+③ 条件拼装断语   断语库按盘上成立的条件选句 → 13 个主题各成一段 Markdown
+                  README 原文：「排盘引擎 + 断语库确定性生成，不经 AI，同一输入恒得同一输出」
+④ 落盘           每盘一个 JSON：命盘结构 + 13 主题解读文本
+                  文件名 YYYY-MM-DD-hHH-性别.json
+⑤ 分发           5.5 GB zip → 拆 3 个分卷（GitHub 单文件上限）+ SHA256SUMS</code></pre>
+<p>关键在 ③：<b>不是让大模型写解读，而是规则查表</b>。这与我们的「两段式管线」（规则先跑、模型只补短板）思路一致，只是他们连「补短板」都省了——因为知识是封闭体系，规则可以写全。这也解释了为什么数据集能做到「男女命差异化 100%、健康含子午流注 100%」这类可枚举的验收指标。</p>
+
+<h3>4.2 字段口径（代码可核验部分来自 README 第二章）</h3>
+<table>
+  <thead><tr><th>字段</th><th>含义</th><th>容易踩的坑</th></tr></thead>
+  <tbody>
+    <tr><td class="mono">year / month / day</td><td><b>公历</b>出生日期，1924–1983，每月固定取 1–30 日</td><td>生成了不存在的日期</td></tr>
+    <tr><td class="mono">hour</td><td><b>时辰序号 0–11</b>（子=0 … 亥=11）</td><td>不是 0–23 的钟点；<code>h11</code> 是亥时不是上午 11 点</td></tr>
+    <tr><td class="mono">gender</td><td>male / female</td><td>影响大限顺逆与部分断语</td></tr>
+    <tr><td class="mono">longitude</td><td>固定 120（东经 120°）</td><td>未做各地真太阳时校正</td></tr>
+    <tr><td class="mono">内容</td><td>命盘 JSON + 13 主题解读</td><td>v3 口径 = 当期引擎 + 当期断语库，与后来线上版本不同</td></tr>
+  </tbody>
+</table>
+
+<h3>4.3 已知问题，以及作者的处理方式</h3>
+<p>因为每月机械取 1–30 日，产生 <b>2,520 条日期不存在的样本</b>（105 个坏日期 × 12 时辰 × 2 性别，占 0.49%）：2 月 30 日、非闰年 2 月 29 日。v3 引擎不报错而是顺延成 3 月 1–2 日，导致这些样本与真实样本内容重复。README 直接给出过滤条件（<code>month=2 且 day=30</code>，或 <code>month=2 且 day=29 且非闰年</code>），并说明「引擎从 2026-10-03 起会直接拒绝不存在的日期」。</p>
+<p class="expect">这一手很值得学：<b>公布已知缺陷 + 给出可执行的过滤规则 + 注明修复版本与影响范围</b>，而不是静默覆写数据。我们的「待确认问题」目前只描述单条内容，可以补一份批次级的「已知口径偏差」清单。</p>
+
+<h2><span class="n">05</span>v3 → v4 的演进对照（保留历史，不静默覆写）</h2>
+<table>
+  <thead><tr><th></th><th>v3.0-samples（2026-04-25）</th><th>v4.0-13d（2026-10-15）</th></tr></thead>
+  <tbody>
+    <tr><td>输入空间</td><td>60年 × 12月 × 30日 × 12时 × 2 = <b>518,400</b>，含 2,520 条坏日期</td><td>1950–2026 <b>真实日期</b> 28,124 天 × 12 × 2 = <b>674,976</b></td></tr>
+    <tr><td>解读段数</td><td>6,739,200（×13）</td><td>8,774,688（×13）</td></tr>
+    <tr><td>每盘字数</td><td>约 2.1 万字（抽样 2,160 盘估算）</td><td>约 3.0 万字</td></tr>
+    <tr><td>存储格式</td><td><b>每盘一个 JSON 文件</b>，zip 分 3 卷</td><td><b>每行一张盘的 JSONL</b>，按年份 77 个 zstd 文件</td></tr>
+    <tr><td>体积</td><td>解压 33.1 GB / 压缩 5.5 GB（约 6:1）</td><td>解压 56.6 GB / 压缩 <b>161 MB</b>（约 350:1）</td></tr>
+    <tr><td>字段</td><td>命盘结构 + 13 主题文本，散在 51.8 万文件里</td><td class="mono">k / y / m / d / h / g / ms / t / c</td></tr>
+    <tr><td>版本标识</td><td>无，只标「v3 引擎 + 当期断语库」</td><td>内容版本 <code>ca268829f7a9</code>，与网站同期 <code>ANALYSIS_CONTENT_VERSION</code> 绑定</td></tr>
+    <tr><td>校验</td><td>3 个分卷 SHA256</td><td>SHA256SUMS + <b>77 个文件逐个解压与原始数据逐字节比对</b></td></tr>
+  </tbody>
+</table>
+<p><b>压缩比从 6:1 跳到 350:1，不是换了算法那么简单</b>：zip 对几十万个独立小文件逐个压缩，跨文件的大量重复断语无法互相参考；改成按年份 JSONL + zstd 长窗口（解压必须带 <code>--long=27</code>）之后，重复的模板句在全文件范围内只存一次。这是「数据建模方式决定分发成本」的典型案例。</p>
+<div class="note">这里有一个我们不能忽视的前提：v4 的数据集<b>仍按 10-15 版旧亮度默认（现代修正 v2）生成</b>，而 10-20 引擎默认改成了《斗数全书》——README 明确提示「亮度字和少量随亮度变化的解读句会与新默认不同」。也就是说，<b>数据集与引擎的版本漂移，作者是显式承认并记录的</b>。我们的段落级增量有 <code>superseded</code>，但没有「内容版本」字段，重处理后口径漂移目前是不可见的。</div>
+
+<h2><span class="n">06</span>对本产品可借鉴的七件事</h2>
+<ol>
+  <li><b>来源定位精确到可回放的秒。</b>他们的原话条目带 <code>bvid + part + t_hms</code>，点击跳回视频那一秒；古籍段落带 <code>paragraphId</code> 锚点。我们的 <code>source_locator</code> 只到「第 N 页 / 时间轴」，可以升级为结构化定位对象（资源 ID + 分节 + 起止偏移），并在交付正文里保留可点击回原件的链接。</li>
+  <li><b>同一知识的双形态与许可分层。</b>人读 Markdown + 机器读 JSONL，按目录标 MIT / CC BY / CC BY-NC-SA / Public Domain。多数据团队跨产品线共享知识时，「这条能不能商用、能不能改编」目前在中台里没有字段。</li>
+  <li><b>内容版本冻结。</b>把断语库版本哈希写进数据集，引擎改了就明确告诉用户「这份成品与当前引擎口径不同」。中台可给批次与交付记录加 <code>content_version</code>，让 <code>superseded</code> 不只是「被取代」，还能说明「按哪个口径取代」。</li>
+  <li><b>金标准回归替代自评。</b>他们用 768 盘 × 紫微铁律、夏令时、立春边界等回归钉住口径，每次 push 跑 CI。我们的 evals 目前是合成语料训练集自评，可以借这个思路建「真实资料金标准集」：固定输入、固定期望、改规则必须说明哪条回归变了。</li>
+  <li><b>确定性部分绝不让模型碰。</b>「不经 AI，同一输入恒得同一输出」让 51.8 万条可复算、可逐条核对。我们把确定性部分（切分、定位、指纹）与模型部分分开，方向一致，可以继续强化：把可枚举的验收指标（如分类覆盖率）写成硬断言。</li>
+  <li><b>发布工程。</b>按维度/年份分片、列式紧凑格式、长窗口压缩、SHA256 清单、逐文件字节比对、按需只下载某一年。我们的交付是拼好的 Markdown 正文，冗余度高，未来做「知识包导出」时值得照抄这套。</li>
+  <li><b>主动公示已知偏差。</b>坏日期数量、占比、过滤条件、修复版本、口径漂移，全部写在 README 里，而不是悄悄改数据。</li>
+</ol>
+
+<h2><span class="n">07</span>三处不宜照搬</h2>
+<ul>
+  <li><b>生成逻辑闭源，成品不可复现。</b>用户拿到 51.8 万条解读，但拿不到断语库，无法自己重算，也无法核对「这一句凭什么这么断」。这恰恰是我们产品的立足点：<b>可溯源、可复现、每条关系都有正文证据</b>。</li>
+  <li><b>零数据库、零检索服务。</b>知识静态打包进代码，只适合封闭且变化慢的体系；一旦知识要按团队、按版本、按权限动态更新，就必然需要持久层。</li>
+  <li><b>笛卡尔积造数据不是知识库建设。</b>51.8 万盘的「量」来自输入空间穷举，不是知识增量；把它当 RAG 语料会发生大量近重复。中台的价值在<b>从真实资料里抽取增量知识</b>，不能倒置。</li>
+</ul>
+
+<h2><span class="n">08</span>本文的可核验出处</h2>
+<ul>
+  <li>源码：<code>git clone</code> 后本地核对；tag <code>v3.0-samples</code> = <code>1f927d02ae4f1734f1393d109ed33e19a91de26d</code>（2026-05-01），v3 完整文件树无生成脚本、无 <code>db-analysis.ts</code>。</li>
+  <li>数据规格与字段口径：仓库 README 第二章（v3）、第二·新章（v4）；Release v3.0-samples 的三个分卷名与 SHA256。</li>
+  <li>知识分层：<code>lib/classics/types.ts</code>、<code>lib/ziwei/patterns.ts</code>、<code>lib/ziwei/db-analysis.ts</code>（占位注释）、<code>lib/seo/knowledge.ts</code>、<code>docs/tianji-ziwei/README.md</code> 与 <code>entries.jsonl</code>（实测 1848 行）。</li>
+  <li>属于推断的部分：4.1 的生成链路、「断语按条件拼装」的具体实现、③ 与 ④ 的内部结构。作者未开源这部分，无法从代码验证。</li>
+</ul>
+
+<footer>知识库供应链中台 · 样本研究文档 · 分析日期 2026-11-06 · 本文件只做工程借鉴，不引用样本中的命理内容</footer>
+</div>
+</body>
+</html>
