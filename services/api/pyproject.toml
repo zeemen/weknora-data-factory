@@ -10,6 +10,10 @@ dependencies = [
   "pydantic-settings>=2.10.0,<3.0.0",
   "python-multipart>=0.0.20,<1.0.0",
   "httpx>=0.28.0,<1.0.0",
+  # 文字型 PDF 的结构化抽取（标题层级、表格、阅读顺序、CID 解码）。
+  # Firecrawl 的 Rust 库，MIT，abi3 预编译 wheel，纯 CPU、离线、~150ms/份，
+  # 不引入任何重依赖。默认走 pypdf，PDF_EXTRACTOR=pdf_inspector 时启用。
+  "pdf-inspector>=1.25.0,<2.0.0",
   "pypdf>=6.0.0,<7.0.0",
   "python-docx>=1.2.0,<2.0.0",
   "openpyxl>=3.1.5,<4.0.0",

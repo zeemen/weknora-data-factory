@@ -86,6 +86,22 @@ def _clean(text: str) -> str:
     return "\n".join(cleaned).strip()
 
 
+def _leading_title(text: str) -> str:
+    """取一段正文的标题：优先 Markdown 标题行，否则第一行非空白行。
+
+    文字型 PDF 抽到的是带 `#` 层级与表格的 Markdown，标题行比「第一行前 80 字」
+    准得多；纯文本页没有标题行，退回首行。
+    """
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if stripped.startswith("#"):
+            return stripped.lstrip("#").strip()[:80]
+        return stripped[:80]
+    return ""
+
+
 def _read_text_file(path: Path) -> str:
     raw = path.read_bytes()
     for encoding in ("utf-8-sig", "utf-8", "gb18030"):
@@ -96,19 +112,72 @@ def _read_text_file(path: Path) -> str:
     return raw.decode("utf-8", errors="replace")
 
 
-def _pdf_sections(path: Path, settings: Settings | None = None) -> list[ExtractedSection]:
-    """抽取 PDF 正文。
+def _inspector_module():
+    """懒加载 pdf-inspector；没装时返回 None，调用方退回到 pypdf。
 
-    扫描件没有文字层，`extract_text()` 返回空 —— 这时才渲染成图片做 OCR。
-    混合型 PDF（正文是文字层、插图页是扫描）按页判断，只对空白页识别，
-    既省时间也避免把已经有准确文字层的页面换成带错字的识别结果。
+    放在模块顶层 import 会因为不是所有部署都装它（尽管它是轻量纯 CPU wheel）
+    而拖慢启动；这里本地导入，缺失也不影响服务起来。
     """
+    try:
+        import pdf_inspector  # type: ignore
+    except Exception:  # noqa: BLE001
+        return None
+    return pdf_inspector
+
+
+def _pypdf_pdf_texts(path: Path) -> tuple[dict[int, str], list[int]]:
+    """用 pypdf 抽文字层。文字层为空即视为需要识别的「扫描页」。"""
     reader = PdfReader(str(path))
     page_texts: dict[int, str] = {}
     for index, page in enumerate(reader.pages[:MAX_PDF_PAGES], start=1):
         page_texts[index] = _clean(page.extract_text() or "")
-
     scanned = [index for index, text in page_texts.items() if not text.strip()]
+    return page_texts, scanned
+
+
+def _inspector_pdf_texts(path: Path) -> tuple[dict[int, str], list[int]]:
+    """用 pdf-inspector 抽文字层，并标出「文字层读不全」的页。
+
+    比 pypdf 多三件事：还原标题层级 / 表格 / 多栏阅读顺序；用 `needs_ocr`
+    标记 CID 乱码、编码缺失、插图型页面 —— 这些 pypdf 只会吐出一串乱码或
+    半截字，却仍算「非空文字层」，会被错误地当成可信原文。
+    """
+    pi = _inspector_module()
+    assert pi is not None
+    result = pi.extract_pages_markdown(str(path))
+    page_texts: dict[int, str] = {}
+    scanned: list[int] = []
+    for page in result.pages:
+        index = page.page + 1
+        markdown = (page.markdown or "").strip()
+        # 被判定为文字层读不全（扫描、乱码、缺编码）：交还 OCR，而不是把残缺
+        # 原文当成可信文字层交付给 Agent。
+        if page.needs_ocr or not markdown:
+            scanned.append(index)
+            page_texts[index] = ""
+        else:
+            page_texts[index] = markdown
+    return page_texts, scanned
+
+
+def _pdf_sections(path: Path, settings: Settings | None = None) -> list[ExtractedSection]:
+    """抽取 PDF 正文。
+
+    扫描件没有文字层，要渲染成图片做 OCR。混合型 PDF（正文是文字层、插图页
+    是扫描）按页判断，只对读不全的页识别，既省时间也避免把已经有准确文字层
+    的页面换成带错字的识别结果。
+
+    文字层抽取默认走 pypdf（`PDF_EXTRACTOR=pypdf`）；`pdf_inspector` 模式额外
+    还原标题层级、表格与阅读顺序，并用 `needs_ocr` 更准地判断哪些页要送 OCR。
+    """
+    if (
+        settings is not None
+        and settings.pdf_extractor == "pdf_inspector"
+        and _inspector_module() is not None
+    ):
+        page_texts, scanned = _inspector_pdf_texts(path)
+    else:
+        page_texts, scanned = _pypdf_pdf_texts(path)
     # 两种顺序，取决于部署形态：
     #   local_first —— 本地先识别（免费、不出网），只把识别得不够好的页升级到云端；
     #   auto/cloud —— 云端一次解析整份文档并按页返回结构，本地只补它没覆盖的页。
@@ -129,12 +198,9 @@ def _pdf_sections(path: Path, settings: Settings | None = None) -> list[Extracte
     sections: list[ExtractedSection] = []
     for index, text in page_texts.items():
         if text.strip():
-            first_line = next(
-                (line.strip("# ").strip() for line in text.splitlines() if line.strip()), ""
-            )
             sections.append(
                 ExtractedSection(
-                    title=first_line[:80] or f"第 {index} 页",
+                    title=_leading_title(text) or f"第 {index} 页",
                     text=text,
                     locator=f"第 {index} 页",
                     confidence=78,

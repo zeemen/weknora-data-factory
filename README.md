@@ -13,6 +13,7 @@
 - 选择行业知识、产业知识或企业知识。
 - 设置行业、产业环节、企业主体、用途和适用范围。
 - 上传 PDF、DOCX、XLSX、PPTX、Markdown、TXT、CSV、JSON，以及图片和音视频文件。
+- 有文字层的 PDF 先用 **pdf-inspector** 抽取结构化 Markdown：保留标题层级、表格与多栏版面，并逐页判断哪些页需要 OCR（扫描页、水印页、无文字层页）；原文绝不改写，只把需要识别的页交给下方 OCR 引擎。
 - 图片和扫描件走 PaddleOCR 识别：识别结果按句读与行间距还原成段落，低置信度行直接丢弃，识别质量偏低会自动开一条待确认项；扫描版 PDF 只对没有文字层的页面做识别，已有文字层的页面保持原样。
 - 配置百度智能云凭据后，扫描件与图片改走 **Unlimited-OCR 2**：公式还原成 LaTeX、表格还原成 Markdown、跨页段落自动合并，标题层级直接进入切分；同一个文件只提交一次、只送没有文字层的页，并按内容哈希缓存结果避免重复计费；云端失败自动回退本地 PaddleOCR。
 - 可选配置**视觉模型**看懂学科示意图：几何图、受力图、实验装置图这类「图里话不多」的资料，OCR 只能捞出零星标注，视觉模型给出整图的结构化描述（含 LaTeX 公式与文字标注）。描述是模型生成的，只作为待确认附注展示，需要人工核对，绝不混进可交付正文；捞不出文字的纯图形图会成为「画面理解」单元并自动开一条待确认项。
@@ -328,6 +329,13 @@ make eval-report   # 写入 evals/report-rules.md
 | `OCR_MIN_CONFIDENCE` | 低于该置信度的识别行直接丢弃，默认 0.5 |
 | `OCR_PDF_DPI` | 扫描件渲染精度，默认 200 DPI |
 | `OCR_MAX_PAGES` | 单份 PDF 最多识别多少页，默认 40 |
+| `PDF_EXTRACTOR` | 有文字层 PDF 的抽取器：`pypdf`（默认，纯文本层）或 `pdf_inspector`（保留标题层级/表格/多栏版面，并标注需 OCR 的页） |
+| `UNLIMITED_OCR_BACKEND` | Unlimited-OCR 2 后端：`cloud`（百度智能云，默认）或 `local`（团队自托管，免费且不出内网，详见 `docs/local-unlimited-ocr.html`） |
+| `LOCAL_UNLIMITED_OCR_BASE_URL` | 自托管 Unlimited-OCR 2 服务的基址，如 `http://192.168.1.10:7860`；`UNLIMITED_OCR_BACKEND=local` 且非空才生效 |
+| `LOCAL_UNLIMITED_OCR_USER` / `LOCAL_UNLIMITED_OCR_API_KEY` | 若自托管服务前置 Basic Auth 才填；不填则不鉴权 |
+| `LOCAL_UNLIMITED_OCR_POLL_SECONDS` | 本地任务轮询间隔，默认 3 秒（本地 GPU 比云端慢） |
+| `LOCAL_UNLIMITED_OCR_TIMEOUT_SECONDS` | 单次请求超时，默认 120 秒 |
+| `LOCAL_UNLIMITED_OCR_MAX_WAIT_SECONDS` | 单份文件最长等待时间，默认 1800 秒 |
 | `BAIDU_OCR_API_KEY` / `BAIDU_OCR_SECRET_KEY` | 百度智能云文档解析凭据；两者都填才启用云端引擎 |
 | `BAIDU_OCR_BASE_URL` | 接口地址，默认 `https://aip.baidubce.com` |
 | `BAIDU_OCR_POLL_SECONDS` | 异步任务轮询间隔，默认 5 秒（官方建议 5–10 秒） |

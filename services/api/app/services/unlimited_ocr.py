@@ -166,17 +166,27 @@ def configure(
 
 
 def available(settings: Settings | None) -> bool:
-    """只判断凭据是否配齐，不发网络请求 —— 能力接口要能毫秒级返回。
+    """只判断凭据/服务是否就绪，不发网络请求 —— 能力接口要能毫秒级返回。
 
-    `LOCAL_ONLY=true` 时一律视为不可用：云端识别是唯一必须出网的加工环节，
-    这条开关就是「原件不出内网」的硬闸，不能靠调用方自觉。
+    `LOCAL_ONLY=true` 时云端识别视为不可用（出内网）；但自托管的本地后端
+    仍在团队内网/本机，不算出网，所以放行 —— 这正是产品「加工在本地」的初衷。
     """
-    if settings is None or settings.local_only:
+    if settings is None:
+        return False
+    if settings.unlimited_ocr_backend == "local":
+        from app.services import local_unlimited_ocr
+
+        return local_unlimited_ocr.available(settings)
+    if settings.local_only:
         return False
     return bool(settings.baidu_ocr_api_key.strip() and settings.baidu_ocr_secret_key.strip())
 
 
 def describe(settings: Settings | None) -> dict[str, Any]:
+    if settings is not None and settings.unlimited_ocr_backend == "local":
+        from app.services import local_unlimited_ocr
+
+        return local_unlimited_ocr.describe(settings)
     if settings is not None and settings.local_only:
         return {
             "available": False,
@@ -579,7 +589,40 @@ def parse_file(
     cache_dir: Path | None = None,
     file_name: str | None = None,
 ) -> DocumentResult:
-    """解析一份文件。
+    """解析一份文件（入口，按后端分发）。
+
+    `UNLIMITED_OCR_BACKEND=local` 时走自托管本地服务；否则走百度智能云。
+    `page_filter` 是从 0 开始的页码列表，只对 PDF 有效。混合型 PDF 里只把
+    没有文字层的页送去识别，既有文字层又省页数。
+    """
+    if settings.unlimited_ocr_backend == "local":
+        from app.services import local_unlimited_ocr
+
+        return local_unlimited_ocr.parse_file(
+            path,
+            settings,
+            page_filter=page_filter,
+            cache_dir=cache_dir,
+            file_name=file_name,
+        )
+    return _parse_cloud(
+        path,
+        settings,
+        page_filter=page_filter,
+        cache_dir=cache_dir,
+        file_name=file_name,
+    )
+
+
+def _parse_cloud(
+    path: Path,
+    settings: Settings,
+    *,
+    page_filter: list[int] | None = None,
+    cache_dir: Path | None = None,
+    file_name: str | None = None,
+) -> DocumentResult:
+    """解析一份文件（百度智能云端实现）。
 
     `page_filter` 是从 0 开始的页码列表，只对 PDF 有效。混合型 PDF 里只把
     没有文字层的页送去识别，既有文字层又省页数。

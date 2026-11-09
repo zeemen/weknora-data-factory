@@ -75,6 +75,13 @@ class Settings(BaseSettings):
     # 不会把图片伪造成「已处理」。开关只是允许关掉，实现能力仍取决于依赖是否安装。
     ocr_enabled: bool = True
     ocr_lang: str = "ch"
+    # PDF 文字抽取引擎（针对「有文字层」的 PDF，与扫描件 OCR 是两回事）：
+    #   pypdf        —— 默认。直接用 pypdf 抽文字层，最稳、零额外依赖；
+    #   pdf_inspector —— Firecrawl 的 Rust 库，额外还原标题层级、表格、多栏阅读顺序，
+    #                   并用 needs_ocr 标记「文字层读不全」的页（CID 乱码、编码缺失）。
+    # 默认 pypdf 是为了不惊动既有管线；pdf_inspector 在中文教材/展陈表格上更准，
+    # 验证通过后可切默认。扫描件（无文字层）两种引擎都会转交 OCR，不受此开关影响。
+    pdf_extractor: str = "pypdf"
     # 识别引擎：
     #   local_first —— 本地 PaddleOCR 先跑，识别效果不足的页才按页升级到云端（默认）；
     #   auto        —— 云端已配置就整份走云端，不可用再退回本地；
@@ -101,6 +108,23 @@ class Settings(BaseSettings):
     baidu_ocr_cache: bool = True
     # 教材翻拍页常有防伪水印，擦除会改变原图，默认关掉让结果更接近原文。
     baidu_ocr_erase_watermark: bool = False
+    # Unlimited-OCR 2 后端选择：
+    #   cloud —— 默认。调用百度智能云端文档解析（按页计费、数据出内网）。
+    #   local —— 指向团队自托管的 Unlimited-OCR 2 服务（与云端同一套模型权重，
+    #            免费、不出内网，但需要一台带 NVIDIA 显卡的服务器跑模型）。
+    # 自托管服务来自 unlimited-ocr2-webui 这类部署包，详见 docs/local-unlimited-ocr.html。
+    # 它走的是和云端一模一样的模型，只是推理在自己机房里完成。
+    unlimited_ocr_backend: str = "cloud"
+    # 自托管 Unlimited-OCR 2 服务的基地址（例如 http://192.168.1.10:7860）。
+    # 空字符串表示没配；配了且 UNLIMITED_OCR_BACKEND=local 才生效。
+    local_unlimited_ocr_base_url: str = ""
+    # 若自托管服务前面挂了 Basic Auth（Caddy 等），填用户名与密码；不填则不鉴权。
+    local_unlimited_ocr_user: str = "admin"
+    local_unlimited_ocr_api_key: str = ""
+    local_unlimited_ocr_poll_seconds: float = 3.0
+    local_unlimited_ocr_timeout_seconds: float = 120.0
+    # 单份文件最多等多久（本地 GPU 推理比云端慢，给足余量）。
+    local_unlimited_ocr_max_wait_seconds: int = 1800
     # 低于这个置信度的识别行直接丢弃：错字比没有更危险，会污染交付给 Agent 的正文。
     ocr_min_confidence: float = 0.5
     # 扫描件渲染精度。200 DPI 对小字号教材正文足够，再高只是变慢。

@@ -25,13 +25,14 @@ STAYS_LOCAL = "原件、图片与音视频文件、识别缓存"
 def resolve_ocr_mode(settings: Settings | None) -> str:
     """把 OCR_ENGINE 归一成四种行为：local / cloud / auto / local_first。
 
-    LOCAL_ONLY 直接把模式压成 local —— 这条开关的意义就是不给「悄悄走云端」
-    留任何后门，不必再让每个调用点各自判断一次。
+    LOCAL_ONLY 不再在这里强制压成纯本地 Paddle —— 这条开关的意义是「禁止出内网
+    的云端调用」，由 `unlimited_ocr.available()` 按后端判定：云端后端在 LOCAL_ONLY
+    下仍被禁止，但自托管本地后端（团队内网的 Unlimited-OCR 2）不出内网、放行。
+    这样 OCR_ENGINE=unlimited + 本地后端时，即便 LOCAL_ONLY=true 也能用本地模型，
+    真正落实「加工在本地」。具体能不能用，交给 `available()` 这一道闸。
     """
     if settings is None:
         return "local_first"
-    if settings.local_only:
-        return "local"
     raw = (settings.ocr_engine or "local_first").strip().lower()
     if raw in {"paddle", "local"}:
         return "local"
@@ -45,25 +46,33 @@ def resolve_ocr_mode(settings: Settings | None) -> str:
 def _ocr_item(settings: Settings) -> dict[str, Any]:
     mode = resolve_ocr_mode(settings)
     local = ocr.describe(settings.ocr_lang)
-    cloud_ready = unlimited_ocr.available(settings)
+    cloud = unlimited_ocr.describe(settings)
+    cloud_location = cloud["location"]  # "cloud" | "local" | "off"
+    cloud_ready = cloud["available"]
 
     if mode == "cloud":
         return {
             "key": "ocr",
             "label": "图片识别",
-            "location": "cloud" if cloud_ready else "off",
+            "location": cloud_location if cloud_ready else "off",
             "detail": (
-                "云端 Unlimited-OCR 还原公式与表格，按页计费"
+                ("本地 Unlimited-OCR 2 还原公式与表格，免费且不出内网"
+                 if cloud_location == "local"
+                 else "云端 Unlimited-OCR 还原公式与表格，按页计费")
                 if cloud_ready
-                else "OCR_ENGINE=unlimited 但云端凭据未配置"
+                else "OCR_ENGINE=unlimited 但识别后端未配置"
             ),
         }
     if mode == "auto" and cloud_ready:
         return {
             "key": "ocr",
             "label": "图片识别",
-            "location": "cloud",
-            "detail": "云端优先，本地 PaddleOCR 兜底（数据出内网、按页计费）",
+            "location": cloud_location,
+            "detail": (
+                "本地优先，本地 Unlimited-OCR 2 兜底（免费、不出内网）"
+                if cloud_location == "local"
+                else "云端优先，本地 PaddleOCR 兜底（数据出内网、按页计费）"
+            ),
         }
     if mode == "local_first" and local["available"]:
         return {
@@ -71,9 +80,11 @@ def _ocr_item(settings: Settings) -> dict[str, Any]:
             "label": "图片识别",
             "location": "local",
             "detail": (
-                "本地 PaddleOCR 先跑，识别不足的页才升级云端（按页计费）"
-                if cloud_ready
-                else "本地 PaddleOCR，云端未配置，全程不出内网"
+                "本地 PaddleOCR 先跑，识别不足的页才升级到本地 Unlimited-OCR 2（免费、不出内网）"
+                 if cloud_ready and cloud_location == "local"
+                 else "本地 PaddleOCR 先跑，识别不足的页才升级云端（按页计费）"
+                 if cloud_ready
+                 else "本地 PaddleOCR，云端未配置，全程不出内网"
             ),
         }
     if local["available"]:

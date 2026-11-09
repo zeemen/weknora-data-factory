@@ -78,7 +78,13 @@ def test_endpoint_classification() -> None:
 
 
 def test_local_only_disables_cloud_ocr(tmp_path: Path) -> None:
-    """只本地模式下，云端 OCR 连「可用」都不该报 —— 否则界面会误导用户。"""
+    """只本地模式下，云端 OCR 连「可用」都不该报 —— 否则界面会误导用户。
+
+    LOCAL_ONLY 不再把引擎模式强制压成 local（改由 resolve_ocr_mode 原样返回
+    OCR_ENGINE），而是把拦截下沉到 unlimited_ocr.available()：云端后端在 LOCAL_ONLY
+    下返回 False，自托管本地后端则放行（不出内网）。真正保证出网被挡的是
+    _unlimited_usable() 这道闸，而不是模式字符串本身。
+    """
     settings = base_settings(
         tmp_path,
         local_only=True,
@@ -91,9 +97,34 @@ def test_local_only_disables_cloud_ocr(tmp_path: Path) -> None:
     assert info["available"] is False
     assert info["label"] == "云端识别已关闭"
     assert "LOCAL_ONLY" in info["hint"]
-    # 引擎开关被压成 local，云端解析这条路根本不进。
-    assert extraction._engine_mode(settings) == "local"
+    # 接口层拦截：云端不可用时，无论引擎模式字符串是什么，都不会真正发起云端请求。
     assert extraction._unlimited_usable(settings) is False
+
+
+def test_local_only_allows_self_hosted_backend(tmp_path: Path) -> None:
+    """只本地模式下，指向内网的本地 Unlimited-OCR 后端应当放行 —— 这才是「加工在本地」。
+
+    反例：若把 LOCAL_UNLIMITED_OCR_BASE_URL 误配成公网域名，则同样被拒，
+    不能成为悄悄出网的口子。
+    """
+    inner = base_settings(
+        tmp_path,
+        local_only=True,
+        unlimited_ocr_backend="local",
+        local_unlimited_ocr_base_url="http://192.168.1.10:7860",
+    )
+    assert unlimited_ocr.available(inner) is True
+    assert unlimited_ocr.describe(inner)["location"] == "local"
+    assert extraction._unlimited_usable(inner) is True
+
+    public = base_settings(
+        tmp_path,
+        local_only=True,
+        unlimited_ocr_backend="local",
+        local_unlimited_ocr_base_url="https://ocr.example.com",
+    )
+    assert unlimited_ocr.available(public) is False
+    assert extraction._unlimited_usable(public) is False
 
 
 def test_local_only_skips_cloud_vision(tmp_path: Path) -> None:
