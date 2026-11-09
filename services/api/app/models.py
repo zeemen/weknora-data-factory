@@ -227,6 +227,11 @@ class KnowledgeUnit(Base):
     # auto_checked：正常；superseded：源文件更新后该段落已被新版本取代。
     # 被取代的单元保留在原批次里（人还能看到、还能追溯），但不再参与交付。
     status: Mapped[str] = mapped_column(String(32), default="auto_checked")
+    # 单元级外部映射：该单元对应的 WeKnora 知识条目 ID。交付时按文档粒度上行，
+    # 一份文档（一个 asset）覆盖的单元都记同一个 knowledge_id，便于单条追溯与重导。
+    weknora_knowledge_id: Mapped[str | None] = mapped_column(
+        String(36), nullable=True, index=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
@@ -281,6 +286,9 @@ class Delivery(Base):
     status: Mapped[str] = mapped_column(String(24), default="processing")
     message: Mapped[str | None] = mapped_column(Text, nullable=True)
     external_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
+    # 计量骨架：本次交付实际上行到 WeKnora 的知识条目（文档）数。
+    # 云端识别页数、模型调用次数等更细的成本项待接入真实云端凭据后补充。
+    delivered_entries: Mapped[int] = mapped_column(Integer, default=0)
     created_by: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     # 撤销不是删除记录：目标知识库里那份内容确实被删了才写 revoked_at，
     # 失败时保持原样并写 revoke_message，界面才不会显示一个没生效的"已撤销"。

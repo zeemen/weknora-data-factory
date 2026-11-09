@@ -151,6 +151,7 @@ def delivery_response(
         "status": delivery.status,
         "message": delivery.message,
         "external_ids": delivery.external_ids or [],
+        "delivered_entries": delivery.delivered_entries or 0,
         "created_by_name": created_by_name,
         "revoked_at": delivery.revoked_at,
         "revoked_by_name": revoked_by_name,

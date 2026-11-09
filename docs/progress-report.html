@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>知识库供应链中台 · 开发进度报告</title>
+<style>
+  :root {
+    --canvas: #f5f6f2;
+    --surface: #ffffff;
+    --line: #e2e3dd;
+    --line-soft: #edeee8;
+    --ink: #1c1e1b;
+    --muted: #6b6f68;
+    --faint: #9aa09a;
+    --brand: #206b57;
+    --brand-soft: #eef3f0;
+    --warn: #8a5a12;
+    --warn-soft: #fbf4e6;
+    --ok: #206b57;
+    --ok-soft: #eef3f0;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--canvas);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    font-size: 14px;
+    line-height: 1.65;
+    letter-spacing: -0.01em;
+  }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 48px 24px 96px; }
+  header { padding-bottom: 28px; border-bottom: 1px solid var(--line); }
+  .eyebrow { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint); margin: 0 0 10px; }
+  h1 { font-size: 24px; font-weight: 600; margin: 0 0 10px; letter-spacing: -0.02em; }
+  .lede { color: var(--muted); margin: 0; max-width: 64ch; }
+  h2 {
+    font-size: 15px; font-weight: 600; margin: 44px 0 4px;
+    padding-top: 22px; border-top: 1px solid var(--line-soft);
+  }
+  h2 .n { display: inline-block; min-width: 20px; color: var(--faint); margin-right: 8px; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .sub { color: var(--muted); font-size: 13px; margin: 0 0 18px; }
+  p { margin: 0 0 12px; }
+  ul, ol { margin: 0 0 12px; padding-left: 20px; }
+  li { margin-bottom: 6px; }
+  .card { background: var(--surface); border: 1px solid var(--line); padding: 16px 18px; }
+  .stack .card { margin-bottom: -1px; }
+  .stack .card:first-child { border-radius: 8px 8px 0 0; }
+  .stack .card:last-child { border-radius: 0 0 8px 8px; margin-bottom: 12px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 0 0 12px; }
+  .metric { background: var(--surface); border: 1px solid var(--line); padding: 16px 18px; border-radius: 8px; }
+  .metric .v { font-size: 26px; font-weight: 600; color: var(--brand); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+  .metric .k { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .tag { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); margin: 2px 4px 2px 0; }
+  .tag.ok { border-color: var(--ok); color: var(--ok); background: var(--ok-soft); }
+  .tag.warn { border-color: var(--warn); color: var(--warn); background: var(--warn-soft); }
+  table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin: 0 0 12px; }
+  th, td { text-align: left; padding: 9px 14px; border-bottom: 1px solid var(--line-soft); font-size: 13px; vertical-align: top; }
+  th { background: var(--brand-soft); color: var(--brand); font-weight: 600; }
+  tr:last-child td { border-bottom: none; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; background: var(--brand-soft); color: var(--brand); padding: 1px 5px; border-radius: 4px; }
+  .okline { color: var(--ok); font-weight: 600; }
+  .note { font-size: 12.5px; color: var(--muted); }
+  footer { margin-top: 56px; padding-top: 20px; border-top: 1px solid var(--line); color: var(--faint); font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <p class="eyebrow">开发进度报告</p>
+    <h1>知识库供应链中台 — 进度快照</h1>
+    <p class="lede">基于腾讯 WeKnora 的 AI 数据加工台：普通用户极简处理、行业模板、数据质量与低置信度确认、成果导入知识库。本报告截至 2026-11-09（commit <span class="mono">bd1f513</span>）。</p>
+  </header>
+
+  <h2><span class="n">01</span>规模概览</h2>
+  <p class="sub">代码、文档与提交量的整体盘子。</p>
+  <div class="grid">
+    <div class="metric"><div class="v">19</div><div class="k">Git 提交</div></div>
+    <div class="metric"><div class="v">165</div><div class="k">跟踪文件</div></div>
+    <div class="metric"><div class="v">24.4k</div><div class="k">代码行数（Python 18.5k + 前端 5.9k）</div></div>
+    <div class="metric"><div class="v">16</div><div class="k">数据库表</div></div>
+    <div class="metric"><div class="v">182</div><div class="k">测试函数 · 全绿</div></div>
+    <div class="metric"><div class="v">6</div><div class="k">交付文档（HTML）</div></div>
+  </div>
+
+  <h2><span class="n">02</span>本次迭代亮点（PDF-OCR 接入）</h2>
+  <p class="sub">上一轮完成的两款本地 PDF-OCR 工具整合，已随 <span class="mono">bd1f513</span> 入库。</p>
+  <div class="card">
+    <p style="margin-bottom:8px"><span class="okline">pdf-inspector</span> — 有文字层 PDF 的高保真抽取器（Rust 实现，纯 pip 依赖）</p>
+    <ul style="margin-bottom:0">
+      <li>作为可选抽取器接入，开关 <code>PDF_EXTRACTOR=pypdf|pdf_inspector</code>（默认 pypdf，零风险退回）。</li>
+      <li>还原标题层级 / 表格 / 多栏阅读顺序；用 <code>needs_ocr</code> 信号更准地挑出扫描页与乱码页，再交给 OCR 引擎。</li>
+    </ul>
+  </div>
+  <div class="card">
+    <p style="margin-bottom:8px"><span class="okline">unlimited-ocr2-webui</span> — 百度 Unlimited-OCR 2 模型的本地部署包（需内网 GPU 服务器）</p>
+    <ul style="margin-bottom:0">
+      <li>作为 HTTP 后端被调用（不并入源码），开关 <code>UNLIMITED_OCR_BACKEND=cloud|local</code>。</li>
+      <li>适配器对接其 <code>POST /api/jobs → 轮询 → GET page-result</code> 契约；与既有云端百度 Unlimited-OCR 共用同一模型能力。</li>
+      <li><code>LOCAL_ONLY</code> 拦截下沉到 <code>available()</code>：云端后端禁、指向内网的本地后端放行，落实「加工在本地」。</li>
+    </ul>
+  </div>
+  <p class="note">新增测试 <code>test_pdf_inspector</code>(5) 与 <code>test_local_unlimited_ocr</code>(6)，并扩展 <code>test_local_compute</code>（含「LOCAL_ONLY + 内网本地后端放行」正向用例）。</p>
+
+  <h2><span class="n">03</span>功能模块完成度</h2>
+  <p class="sub">后端 20 个服务模块 + 前端 10 个页面，主链路已实现。</p>
+  <table>
+    <thead><tr><th>能力域</th><th>状态</th><th>关键模块 / 说明</th></tr></thead>
+    <tbody>
+      <tr><td>上传与抽取</td><td><span class="tag ok">可用</span></td><td><code>extraction</code>、<code>ocr</code>(Paddle)、<code>pdf-inspector</code>、<code>video</code>、<code>asr</code>(faster-whisper)</td></tr>
+      <tr><td>云端识别</td><td><span class="tag ok">可用</span></td><td><code>unlimited_ocr</code>、<code>local_unlimited_ocr</code>（百度同模型，云/本地双后端）</td></tr>
+      <tr><td>AI 处理管线</td><td><span class="tag ok">可用</span></td><td><code>processing</code>、<code>segmentation</code>、<code>classification</code>、<code>enrichment</code>；两段式（规则先行 + 模型补短）</td></tr>
+      <tr><td>视觉理解</td><td><span class="tag ok">可用</span></td><td><code>vision</code>（OpenAI 兼容多模态，本地串行锁、缩图）</td></tr>
+      <tr><td>多产品线租户</td><td><span class="tag ok">可用</span></td><td><code>tenancy</code>、<code>members</code>、<code>accounts</code>；人×产品线×角色，跨线 404 隔离</td></tr>
+      <tr><td>后台队列</td><td><span class="tag ok">可用</span></td><td><code>jobs</code>（数据库即队列，默认 1 worker，stale 回收 + 退避）</td></tr>
+      <tr><td>周期数据源</td><td><span class="tag ok">可用</span></td><td><code>sources</code>、<code>paragraphs</code>（段落级指纹增量，按 sha256 而非 mtime）</td></tr>
+      <tr><td>本地/云分流</td><td><span class="tag ok">可用</span></td><td><code>egress</code>、<code>compute</code>；<code>LOCAL_ONLY</code> 硬闸 + 加工位置上报</td></tr>
+      <tr><td>交付 WeKnora</td><td><span class="tag warn">部分</span></td><td><code>egress</code> 调 <code>POST /knowledge/manual</code>，仅上行 标题/正文/状态/渠道；metadata 未真正上行、external_id 为批次级非单元级</td></tr>
+      <tr><td>备份恢复</td><td><span class="tag ok">可用</span></td><td><code>backup</code>/<code>restore</code>（SQLite 快照 + 原件 + 缓存，防路径穿越）</td></tr>
+    </tbody>
+  </table>
+
+  <h2><span class="n">04</span>质量与测试</h2>
+  <p class="sub">后端测试套件 18 个文件、182 个测试函数，本次完整运行 <span class="okline">182 passed / 0 failed</span>（耗时约 6 分钟，含 Paddle 冷启动）。</p>
+  <table>
+    <thead><tr><th>套件</th><th>覆盖点</th></tr></thead>
+    <tbody>
+      <tr><td><code>test_api</code> / <code>test_auth</code> / <code>test_members</code> / <code>test_tenancy</code></td><td>主链路、鉴权、成员与多产品线隔离</td></tr>
+      <tr><td><code>test_ocr</code> / <code>test_pdf_inspector</code> / <code>test_unlimited_ocr</code> / <code>test_local_unlimited_ocr</code></td><td>Paddle、pdf-inspector、云端/本地 Unlimited-OCR 双后端</td></tr>
+      <tr><td><code>test_vision</code> / <code>test_media</code> / <code>test_asr</code></td><td>视觉、音视频、语音转写</td></tr>
+      <tr><td><code>test_processing</code> / <code>test_segmentation</code> / <code>test_enrichment</code> / <code>test_classification</code></td><td>AI 处理、切分、富集、分类</td></tr>
+      <tr><td><code>test_jobs</code> / <code>test_sources</code> / <code>test_incremental</code> / <code>test_backup</code> / <code>test_local_compute</code></td><td>队列、周期源、增量、备份、本地平面</td></tr>
+    </tbody>
+  </table>
+  <p class="note"><code>ruff</code> 静态检查零告警。前端含 <code>type-check</code> 脚本与 10 个页面（Home / BatchDetail / Sources / Assets / KnowledgeBases / Members / Invite / Tasks / Login / NotFound）。</p>
+
+  <h2><span class="n">05</span>已知短板与下一步</h2>
+  <p class="sub">诚实列出尚未补齐、影响生产就绪度的项。</p>
+  <div class="stack">
+    <div class="card"><strong>交付 metadata 未上行</strong> — Agent 侧按学科/年级过滤依赖的完整属性尚未真正写入 WeKnora，目前只上行标题/正文/状态/渠道。</div>
+    <div class="card"><strong>并发短板</strong> — SQLite 单写者、推理全进程串行锁、默认 1 worker；横向扩容须换 PostgreSQL。</div>
+    <div class="card"><strong>本地 OCR 后端未真机验证</strong> — Unlimited-OCR 2 需 CUDA，macOS 跑不了，逻辑仅 mock 单测锁住，需内网 GPU 服务器联调。</div>
+    <div class="card"><strong>缺成本计量</strong> — 云端页数/模型调用未做计费统计与批次级 compute_policy。</div>
+    <div class="card"><strong>PDF-OCR 源码树未入库</strong> — 按功能接入（依赖 + 适配器），第三方源码仍在本地未跟踪目录，待定处置方式。</div>
+  </div>
+  <p class="sub" style="margin-top:14px">建议优先级：① 补 metadata 真上行 → ② 配内网 GPU 真机联调本地 OCR → ③ jobs 唯一约束 + 成本计量 → ④ 中期换 PG 支撑并发。尚未推送 GitHub（私有库 <span class="mono">zeemen/weknora-data-factory</span>），需要可再 push。</p>
+
+  <footer>
+    报告时间：2026-11-09 20:17 · 数据源：本地 git / pytest / 静态分析 · 仓库：知识库供应链中台（私有）
+  </footer>
+</div>
+</body>
+</html>

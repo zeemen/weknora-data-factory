@@ -26,6 +26,7 @@ from datetime import timedelta
 from typing import Any
 
 from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import Settings
@@ -136,8 +137,17 @@ def enqueue(
         dedupe_key=dedupe_key or (batch_dedupe_key(batch_id) if batch_id else None),
         payload_json=payload or {},
     )
-    session.add(job)
-    session.flush()
+    try:
+        # 部分唯一索引（uq_jobs_active_dedupe）保证活跃任务不可能重复；这里在 savepoint
+        # 内试插，并发竞态下另一条已先行插入时本事务会拿到 IntegrityError，回收成复用它。
+        with session.begin_nested():
+            session.add(job)
+            session.flush()
+    except IntegrityError:
+        existing = session.scalars(
+            select(Job).where(*_dedupe_conditions(kind, batch_id, dedupe_key))
+        ).first()
+        return existing or job
     return job
 
 

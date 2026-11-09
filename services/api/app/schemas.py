@@ -143,6 +143,7 @@ class DeliveryResponse(BaseModel):
     status: str
     message: str | None
     external_ids: list[str]
+    delivered_entries: int = 0
     created_by_name: str | None = None
     revoked_at: datetime | None = None
     revoked_by_name: str | None = None

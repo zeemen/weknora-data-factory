@@ -68,12 +68,17 @@ class WeKnoraAdapter:
         external_ids: list[str] = []
         async with httpx.AsyncClient(timeout=60) as client:
             for document in payload.documents:
+                # 正文 + 属性元数据 + 来源定位（memory 约定的交付契约）。
+                # metadata 走 WeKnora 的通用元数据字段；若目标库版本不接受未知字段，
+                # 部署时对照真实接口把这里收敛成它认得的字段名即可，不影响主链路。
                 body = {
                     "title": document.title,
                     "content": document.content,
                     "status": "publish",
                     "channel": "api",
                 }
+                if document.metadata:
+                    body["metadata"] = document.metadata
                 response = await client.post(endpoint, headers=headers, json=body)
                 if response.status_code >= 400:
                     return DeliveryOutcome(

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import uuid
+from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -569,6 +570,35 @@ def _delivery_content(batch: Batch, units: list[KnowledgeUnit]) -> str:
     return "\n".join(lines)
 
 
+def _aggregate_unit_metadata(units: list[KnowledgeUnit]) -> dict:
+    """把若干单元的模型推断属性/主题/实体聚合成文档级元数据。
+
+    模型读出的分类（``detected_attributes_llm``）只作建议，但交付时一并上送，
+    Agent 侧才能按学科/年级/教材版本等做检索过滤；这里只聚合、不改写任何单元。
+    """
+    attr_votes: dict[str, Counter] = {}
+    topics: list[str] = []
+    entities: dict[str, str] = {}
+    for unit in units:
+        meta = unit.metadata_json or {}
+        detected = meta.get("detected_attributes_llm")
+        if isinstance(detected, dict):
+            for key, value in detected.items():
+                if value in (None, "", "未确定"):
+                    continue
+                attr_votes.setdefault(key, Counter())[value] += 1
+        for topic in meta.get("topics", []) or []:
+            if isinstance(topic, str) and topic not in topics:
+                topics.append(topic)
+        ent = meta.get("entities")
+        if isinstance(ent, dict):
+            for name, etype in ent.items():
+                if isinstance(name, str) and name not in entities:
+                    entities[name] = etype if isinstance(etype, str) else "entity"
+    attributes = {key: vote.most_common(1)[0][0] for key, vote in attr_votes.items()}
+    return {"attributes": attributes, "topics": topics[:12], "entities": entities}
+
+
 @router.post("/batches/{batch_id}/deliveries", response_model=DeliveryResponse, status_code=201)
 async def create_delivery(
     batch_id: str,
@@ -618,25 +648,46 @@ async def create_delivery(
             select(SourceAsset).where(SourceAsset.batch_id == batch.id)
         )
     }
-    documents: list[DeliveryDocument] = []
+    # doc_specs 同时记住「这份文档覆盖了哪些单元」，交付后要把外部 ID 写回每个单元，
+    # 实现单元级映射（哪条知识对应 WeKnora 里哪份条目）。
+    doc_specs: list[dict] = []
     for asset_id, asset in assets.items():
         asset_units = [unit for unit in units if unit.asset_id == asset_id]
         if not asset_units:
             continue
-        documents.append(
-            DeliveryDocument(
-                title=f"{batch.name} · {asset.filename}",
-                content=_delivery_content(batch, asset_units),
-                metadata={
-                    "scope_type": batch.scope_type,
-                    "industry_code": batch.industry_code,
-                    "chain_code": batch.chain_code,
-                    "enterprise_id": batch.enterprise_id,
-                    "purpose": batch.purpose,
-                    **batch.attributes,
-                },
-            )
+        unit_meta = _aggregate_unit_metadata(asset_units)
+        doc_specs.append(
+            {
+                "asset": asset,
+                "units": asset_units,
+                "document": DeliveryDocument(
+                    title=f"{batch.name} · {asset.filename}",
+                    content=_delivery_content(batch, asset_units),
+                    metadata={
+                        "scope_type": batch.scope_type,
+                        "industry_code": batch.industry_code,
+                        "chain_code": batch.chain_code,
+                        "enterprise_id": batch.enterprise_id,
+                        "purpose": batch.purpose,
+                        "unit_count": len(asset_units),
+                        "source_locators": [u.source_locator for u in asset_units],
+                        "units": [
+                            {
+                                "id": u.id,
+                                "title": u.title,
+                                "unit_type": u.unit_type,
+                                "confidence": u.confidence,
+                                "source_locator": u.source_locator,
+                            }
+                            for u in asset_units
+                        ],
+                        **batch.attributes,
+                        **unit_meta,
+                    },
+                ),
+            }
         )
+    documents = [spec["document"] for spec in doc_specs]
     if not documents:
         raise HTTPException(status_code=409, detail="当前批次没有可交付的资料")
 
@@ -662,6 +713,16 @@ async def create_delivery(
         delivery.status = outcome.status
         delivery.message = outcome.message
         delivery.external_ids = outcome.external_ids
+        delivery.delivered_entries = len(documents)
+        # 单元级映射：每个文档（按资产聚合）的 knowledge_id 写回覆盖的所有单元。
+        for index, spec in enumerate(doc_specs):
+            knowledge_id = (
+                outcome.external_ids[index] if index < len(outcome.external_ids) else None
+            )
+            if not knowledge_id:
+                continue
+            for unit in spec["units"]:
+                unit.weknora_knowledge_id = knowledge_id
         batch.status = "delivered" if outcome.status == "completed" else "ready"
     except Exception as exc:  # noqa: BLE001
         delivery.status = "failed"

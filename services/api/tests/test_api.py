@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models import KnowledgeUnit
+
 EDUCATION_ATTRIBUTES = {
     "province": "江苏",
     "grade": "初二",
@@ -305,3 +310,28 @@ def test_revoke_delivery_from_other_workspace_is_404(client, tenant_factory):
     response = other.post(f"/api/v1/deliveries/{delivery['id']}/revoke", json={})
 
     assert response.status_code == 404
+
+
+def test_delivery_maps_units_to_external_ids(client):
+    """交付后每个单元都要记上对应的 WeKnora 知识 ID，否则无法单条追溯/重导。
+
+    此前 external_id 只停留在交付级，哪个单元对应哪份知识无从查起。
+    """
+    batch = create_batch(client)
+    upload(client, batch["id"])
+    process(client, batch["id"])
+    delivery = deliver(client, batch["id"])
+
+    # 默认上传 1 个资源，按 asset 聚合成 1 份文档。
+    assert delivery["delivered_entries"] == 1
+
+    engine = client.app.state.engine
+    with Session(engine) as session:
+        units = session.scalars(
+            select(KnowledgeUnit).where(KnowledgeUnit.batch_id == batch["id"])
+        ).all()
+        assert units
+        for unit in units:
+            assert unit.weknora_knowledge_id, "单元缺少外部知识 ID 映射"
+        # 同一 asset 覆盖的单元记同一个 knowledge_id。
+        assert len({unit.weknora_knowledge_id for unit in units}) == 1

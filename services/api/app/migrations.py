@@ -59,9 +59,13 @@ EXPECTED_COLUMNS: dict[str, dict[str, str]] = {
         "revoked_at": "%(timestamp)s",
         "revoked_by": "VARCHAR(36)",
         "revoke_message": "TEXT",
+        "delivered_entries": "INTEGER DEFAULT 0",
     },
     "jobs": {
         "dedupe_key": "VARCHAR(160)",
+    },
+    "knowledge_units": {
+        "weknora_knowledge_id": "VARCHAR(36)",
     },
 }
 
@@ -70,6 +74,18 @@ INDEXES = {
         "CREATE INDEX IF NOT EXISTS ix_batches_workspace_id ON batches (workspace_id)"
     ),
 }
+
+# 补列之后的收尾动作：建部分唯一约束。每条独立 try，单条失败不拖垮启动。
+POST_SQL = [
+    # 只对「活跃任务」(queued/running) 强制 dedupe_key 唯一，从数据库层面堵住并发双入队；
+    # 已完成的任务（多周期同步、重试历史）允许重复，不能被全列唯一约束误伤。
+    # 空值不在部分索引内，无去重键的任务彼此不冲突。SQLite 与 PostgreSQL 语法一致。
+    (
+        "uq_jobs_active_dedupe",
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_jobs_active_dedupe "
+        "ON jobs (dedupe_key) WHERE status IN ('queued', 'running')",
+    ),
+]
 
 
 def _render(ddl: str, dialect: str) -> str:
@@ -101,5 +117,14 @@ def upgrade_schema(engine: Engine) -> list[str]:
             for statement in INDEXES.values():
                 connection.execute(text(statement))
         logger.info("已补充数据库字段：%s", ", ".join(applied))
+
+    # 收尾动作（唯一约束等）。每条独立执行，失败仅告警不阻断启动。
+    for name, statement in POST_SQL:
+        try:
+            with engine.begin() as connection:
+                connection.execute(text(statement))
+            logger.info("迁移收尾已执行：%s", name)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("迁移收尾跳过（%s）：%s", name, exc)
 
     return applied
