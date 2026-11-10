@@ -24,3 +24,7 @@ data/*
 
 # graft's local graph cache — regenerable, not committed (run `graft build`).
 /graft/
+
+# Third-party source kept locally for reference only (pdf-inspector,
+# unlimited-ocr2-webui). Adapted code already lives under services/api.
+/PDF-OCR/
