@@ -307,6 +307,7 @@ make eval-report   # 写入 evals/report-rules.md
 | `WEKNORA_DEFAULT_KB_ID` | 默认目标知识库 ID |
 | `WEKNORA_MOCK_MODE` | `true` 时不写入真实 WeKnora |
 | `WEKNORA_DELETE_PATH` | 撤销交付时的删除接口路径，默认 `/api/v1/knowledge-bases/{kb_id}/knowledge/{knowledge_id}` |
+| `DELIVERY_TEMPLATE` | 交付文档的渲染模板：`generic`（默认，通用形态）或 `lban_k3`（按旅伴 Agent 的 K3 语料规范重组）。模板只重组、不改写单元正文，结构识别不了时自动退回 `generic`；中台不声明「已审校」，`metadata.hub_dual_sign` 恒为 `not_performed`。详见 `docs/fuzimiao-demo.html` |
 | `SOURCE_SCHEDULER_ENABLED` | 是否启动周期数据源调度线程，默认 `true` |
 | `SOURCE_TICK_SECONDS` | 检查到期数据源的间隔，默认 30 秒 |
 | `LLM_ENABLED` | 是否启用大模型增强，默认 `false` |

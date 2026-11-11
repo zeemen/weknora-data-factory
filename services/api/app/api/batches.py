@@ -56,6 +56,7 @@ from app.schemas import (
     UnitListResponse,
     UploadResult,
 )
+from app.services.delivery_templates import render_k3_document
 from app.services.extraction import (
     AUDIO_EXTENSIONS,
     IMAGE_EXTENSIONS,
@@ -656,37 +657,47 @@ async def create_delivery(
         if not asset_units:
             continue
         unit_meta = _aggregate_unit_metadata(asset_units)
-        doc_specs.append(
-            {
-                "asset": asset,
-                "units": asset_units,
-                "document": DeliveryDocument(
-                    title=f"{batch.name} · {asset.filename}",
-                    content=_delivery_content(batch, asset_units),
-                    metadata={
-                        "scope_type": batch.scope_type,
-                        "industry_code": batch.industry_code,
-                        "chain_code": batch.chain_code,
-                        "enterprise_id": batch.enterprise_id,
-                        "purpose": batch.purpose,
-                        "unit_count": len(asset_units),
-                        "source_locators": [u.source_locator for u in asset_units],
-                        "units": [
-                            {
-                                "id": u.id,
-                                "title": u.title,
-                                "unit_type": u.unit_type,
-                                "confidence": u.confidence,
-                                "source_locator": u.source_locator,
-                            }
-                            for u in asset_units
-                        ],
-                        **batch.attributes,
-                        **unit_meta,
-                    },
-                ),
-            }
+        base_metadata = {
+            "scope_type": batch.scope_type,
+            "industry_code": batch.industry_code,
+            "chain_code": batch.chain_code,
+            "enterprise_id": batch.enterprise_id,
+            "purpose": batch.purpose,
+            "unit_count": len(asset_units),
+            "source_locators": [u.source_locator for u in asset_units],
+            "units": [
+                {
+                    "id": u.id,
+                    "title": u.title,
+                    "unit_type": u.unit_type,
+                    "confidence": u.confidence,
+                    "source_locator": u.source_locator,
+                }
+                for u in asset_units
+            ],
+            **batch.attributes,
+            **unit_meta,
+        }
+        # 下游 Agent 有自己的语料规范时按模板重组；识别不了结构时 render 返回 None，
+        # 静默退回通用文档（不报错、不改写正文），配置写错也不会把交付打断。
+        rendered = (
+            render_k3_document(asset_units)
+            if settings.delivery_template == "lban_k3"
+            else None
         )
+        if rendered is not None:
+            document = DeliveryDocument(
+                title=rendered.title,
+                content=rendered.content,
+                metadata={**base_metadata, **rendered.metadata},
+            )
+        else:
+            document = DeliveryDocument(
+                title=f"{batch.name} · {asset.filename}",
+                content=_delivery_content(batch, asset_units),
+                metadata=base_metadata,
+            )
+        doc_specs.append({"asset": asset, "units": asset_units, "document": document})
     documents = [spec["document"] for spec in doc_specs]
     if not documents:
         raise HTTPException(status_code=409, detail="当前批次没有可交付的资料")

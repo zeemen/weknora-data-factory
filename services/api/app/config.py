@@ -19,6 +19,10 @@ class Settings(BaseSettings):
     weknora_mock_mode: bool = True
     # 撤销交付要删目标库里的内容。不同版本路径不一样，部署时对着自己的版本核一次。
     weknora_delete_path: str = "/api/v1/knowledge-bases/{kb_id}/knowledge/{knowledge_id}"
+    # 交付文档的渲染模板。默认 generic 保持通用形态；下游 Agent 有自己的语料规范时
+    # 切到 lban_k3，交付层按该规范重组文档（见 services/delivery_templates.py）。
+    # 识别不了结构会安全退回 generic，绝不伪造字段或改写单元正文。
+    delivery_template: str = "generic"
 
     # OpenAI 兼容的大模型接口。不配置时处理管线自动退回确定性规则，功能仍完整可用。
     llm_enabled: bool = False
