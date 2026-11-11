@@ -1,7 +1,8 @@
 """交付元数据真上行 + 单元级属性聚合。
 
 历史缺口：``DeliveryDocument.metadata`` 早已构造却从未发送，WeKnora 只收到标题/正文；
-且 external_id 只停留在交付级，无法把「哪条知识」对应回「哪个单元」。本文件锁死这两点。
+且 external_id 只停留在交付级，无法把「哪条知识」对应回「哪个单元」。
+另外锁死 WeKnora 的 summary_enabled 必须显式关掉（省略即 true，会多出模型写的摘要 chunk）。
 """
 
 from __future__ import annotations
@@ -112,6 +113,48 @@ def test_adapter_skips_empty_metadata(monkeypatch: pytest.MonkeyPatch) -> None:
         adapter.deliver(DeliveryPayload(knowledge_base_id="kb-1", documents=documents))
     )
     assert "metadata" not in captured["json"]
+
+
+def test_adapter_disables_summary_generation(monkeypatch: pytest.MonkeyPatch) -> None:
+    """每次 live 导入都必须显式关掉摘要生成，与有没有 metadata 无关。
+
+    WeKnora 省略 process_config.summary_enabled 即为 true，会用 LLM 写一段摘要
+    并当成可检索 chunk 入库；那段模型生成的文字会以下游「资料」的身份进 prompt。
+    Ai旅伴 supply-chain-contract.md 第一节把这个列为中台必须接的硬约束。
+    """
+    captured: dict[str, object] = {}
+
+    class FakeResponse:
+        status_code = 200
+
+        def json(self) -> dict:
+            return {"data": {"id": "know-1"}}
+
+    class FakeClient:
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            pass
+
+        async def __aenter__(self) -> FakeClient:
+            return self
+
+        async def __aexit__(self, *args: object) -> bool:
+            return False
+
+        async def post(self, url: str, *, headers=None, json=None) -> FakeResponse:
+            captured["json"] = json
+            return FakeResponse()
+
+    monkeypatch.setattr(httpx, "AsyncClient", FakeClient)
+    adapter = WeKnoraAdapter(_live_settings())
+    asyncio.run(
+        adapter.deliver(
+            DeliveryPayload(
+                knowledge_base_id="kb-1",
+                documents=[DeliveryDocument(title="t", content="c")],
+            )
+        )
+    )
+    assert captured["json"]["process_config"] == {"summary_enabled": False}
 
 
 def test_aggregate_unit_metadata_pulls_detected_attributes() -> None:

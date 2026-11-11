@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>夫子庙知识库建设 · 首次端到端示范</title>
+<style>
+  :root { --canvas:#f5f6f2; --surface:#fff; --line:#e2e3dd; --line-soft:#edeee8; --ink:#1c1e1b; --muted:#6b6f68; --faint:#9aa09a; --brand:#206b57; --brand-soft:#eef3f0; --warn:#8a5a12; --warn-soft:#fbf4e6; --red:#9b3b32; --red-soft:#faefec; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--canvas); color:var(--ink); font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif; font-size:14px; line-height:1.65; letter-spacing:-.01em; }
+  .wrap { max-width:880px; margin:0 auto; padding:48px 24px 96px; }
+  header { padding-bottom:28px; border-bottom:1px solid var(--line); }
+  .eyebrow { font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--faint); margin:0 0 10px; }
+  h1 { font-size:24px; font-weight:600; margin:0 0 10px; letter-spacing:-.02em; }
+  .lede { color:var(--muted); margin:0; max-width:70ch; }
+  h2 { font-size:15px; font-weight:600; margin:44px 0 4px; padding-top:22px; border-top:1px solid var(--line-soft); }
+  h2 .n { display:inline-block; min-width:20px; color:var(--faint); margin-right:8px; font-weight:500; font-variant-numeric:tabular-nums; }
+  .sub { color:var(--muted); font-size:13px; margin:0 0 18px; }
+  p { margin:0 0 12px; }
+  ul, ol { margin:0 0 12px; padding-left:20px; }
+  li { margin-bottom:6px; }
+  .card { background:var(--surface); border:1px solid var(--line); padding:16px 18px; border-radius:8px; }
+  .mono { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12.5px; }
+  code { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12.5px; background:var(--brand-soft); color:var(--brand); padding:1px 5px; border-radius:4px; }
+  pre { margin:8px 0 14px; padding:12px 14px; overflow-x:auto; background:var(--surface); border:1px solid var(--line); border-radius:6px; font-size:12.5px; line-height:1.7; }
+  pre code { background:none; color:var(--ink); padding:0; }
+  table { width:100%; border-collapse:collapse; margin:0 0 14px; font-size:13px; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line-soft); vertical-align:top; }
+  th { font-weight:600; color:var(--muted); font-size:12px; }
+  tr:last-child td { border-bottom:none; }
+  .tag { display:inline-block; font-size:11px; padding:1px 7px; border-radius:999px; border:1px solid var(--line); color:var(--muted); background:var(--surface); white-space:nowrap; }
+  .tag.ok { border-color:#cfe0d6; color:var(--brand); background:var(--brand-soft); }
+  .tag.warn { border-color:#e8dcc2; color:var(--warn); background:var(--warn-soft); }
+  .tag.bad { border-color:#e8cbc4; color:var(--red); background:var(--red-soft); }
+  .note { margin:10px 0 16px; padding:10px 14px; border-left:2px solid var(--warn); background:var(--warn-soft); border-radius:0 6px 6px 0; font-size:13px; color:var(--warn); }
+  .good { margin:10px 0 16px; padding:10px 14px; border-left:2px solid var(--brand); background:var(--brand-soft); border-radius:0 6px 6px 0; font-size:13px; color:#2c4f42; }
+  footer { margin-top:56px; padding-top:20px; border-top:1px solid var(--line); color:var(--faint); font-size:12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <p class="eyebrow">旅伴 Agent · 知识库建设 · 首批次示范</p>
+  <h1>从南京夫子庙开始：一次真实跑通的端到端示范</h1>
+  <p class="lede">这一轮不是计划，是已执行的记录。在知识加工台里新建「旅伴 Agent」产品线，用三篇<b>已有正本语料</b>走完「添加数据 → AI 处理 → 检查确认 → 导入知识库 → 撤回 → 重新交付」。同时把交付契约点名的导入缺口修掉。所有数字来自本机实测，未新增任何史实。</p>
+</header>
+
+<div class="good"><b>结论：</b>中台自身的链路是通的，但<b>它今天产出的文档格式还不能直接当旅伴的 K3 语料用</b>。最后一公里（真导入）还卡在两处：旅伴的 API key 只有 <code>retrieve</code> 权限（建库/写入返回 403），以及契约里「中台该接而没接」的锚点、双签、展品身份字段。本轮交付按设计走<b>演示模式</b>，不往现役知识库写任何东西。</div>
+
+<h2><span class="n">01</span>本次真实执行结果</h2>
+<p class="sub">环境：本机 macOS，容器化的 api(:8000) 与 web(:8090)，真 WeKnora 在 :8180。执行前重建了容器镜像，使工作区功能与本次代码修复生效；数据卷保留。</p>
+<table>
+  <thead><tr><th style="width:24%">环节</th><th>结果</th><th style="width:16%">状态</th></tr></thead>
+  <tbody>
+    <tr><td>产品线</td><td>新建「旅伴 Agent」，slug <code>agent</code>，管理员为平台账号 <code>admin@zhishi.local</code>；会话已切到该线</td><td><span class="tag ok">完成</span></td></tr>
+    <tr><td>批次</td><td>「夫子庙·首批次示范（大成殿 / 乌衣巷 / 江南贡院）」；归属 <code>industry</code> / 文旅 <code>tourism</code> / <code>scenic-guide</code> / 用途 <code>tourism_guide</code></td><td><span class="tag ok">完成</span></td></tr>
+    <tr><td>批次属性</td><td><code>venue_type=5A 景区</code>、<code>venue_name=南京夫子庙（夫子庙-秦淮风光带）</code>、<code>region=南京</code>、<code>culture_theme=科举文化、六朝文化、儒家礼制</code></td><td><span class="tag ok">完成</span></td></tr>
+    <tr><td>原始资料</td><td>3 篇，逐字节取自旅伴仓库 <code>content/knowledge/fuzimiao/</code> 的 <code>kb-dacheng.md</code>、<code>kb-wuyi.md</code>、<code>kb-gongyuan.md</code>；每篇都带 URL、原文定位、核对日期</td><td><span class="tag ok">零编造</span></td></tr>
+    <tr><td>AI 处理</td><td><code>engine=rules</code>（<code>LLM_ENABLED=false</code>，按设计退回确定性规则）；3 篇 → <b>9 个知识单元</b>，每段带 <code>source_locator</code>，0 个待确认问题</td><td><span class="tag ok">完成</span></td></tr>
+    <tr><td>关系建议</td><td>3 条 <code>shared_cultural_topic</code>（同属「建筑」，置信度 64）。检查确认后 <b>驳回 2 条、采纳 1 条</b></td><td><span class="tag ok">已确认</span></td></tr>
+    <tr><td>交付</td><td><code>mode=mock</code>、<code>status=completed</code>、<code>delivered_entries=3</code>、3 个 <code>external_ids</code>；<b>单元级映射</b>：9 个单元按 3 篇文档分组，每组 3 单元共用同一外部 ID</td><td><span class="tag ok">完成</span></td></tr>
+    <tr><td>撤回闭环</td><td>撤回写入 <code>revoked_at</code>、批次回 <code>ready</code>；重新交付后回到 <code>delivered</code></td><td><span class="tag ok">完成</span></td></tr>
+    <tr><td>代码修复</td><td>WeKnora 导入补上 <code>process_config: {"summary_enabled": false}</code>（契约 #3），新增单测锁死；容器镜像已含该修复</td><td><span class="tag ok">已修</span></td></tr>
+  </tbody>
+</table>
+<div class="note"><b>检查确认不是无脑通过。</b>被驳回的两条关系，一端证据取自「来源与核对」里的 URL 与「原文定位：…建筑布局…大成殿段」——那是出处记录，不是讲解正文。规则匹配到「建筑」二字就建议关联，人会放行，Agent 就会把一条 URL 当成知识依据。采纳的那条两端都是「资料摘要与适用边界」正文。</div>
+
+<h2><span class="n">02</span>可复现：六步走完一遍</h2>
+<p class="sub">下列请求都带登录 Cookie；<code>trust_env=False</code> / <code>--noproxy '*'</code> 是本机必须，否则代理挡住 127.0.0.1。中文目录名不影响 API。</p>
+<pre><code># 0) 起服务（本机已有容器；代码改过才需要重建）
+cd /Users/zeemenzhou/Products/知识库供应链中台
+docker compose build --build-arg HTTP_PROXY= --build-arg HTTPS_PROXY= api web
+docker compose up -d
+
+# 1) 登录 + 切到「旅伴 Agent」（平台管理员才能开产品线）
+curl -s --noproxy '*' -c jar -b jar -X POST \
+  http://127.0.0.1:8000/api/v1/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"admin@zhishi.local","password":"zhishi-2026"}'
+curl -s --noproxy '*' -c jar -b jar -X POST \
+  http://127.0.0.1:8000/api/v1/auth/workspace \
+  -H 'Content-Type: application/json' -d '{"workspace_id":"&lt;工作区 ID&gt;"}'
+
+# 2) 建批次：文旅 / 景区导览 / 文旅属性
+curl -s --noproxy '*' -c jar -b jar -X POST \
+  http://127.0.0.1:8000/api/v1/batches \
+  -H 'Content-Type: application/json' -d '{
+    "name":"夫子庙·第二批", "scope_type":"industry",
+    "industry_code":"tourism", "chain_code":"scenic-guide",
+    "purpose":"tourism_guide",
+    "attributes":{"venue_type":"5A 景区","venue_name":"南京夫子庙（夫子庙-秦淮风光带）",
+                  "region":"南京","culture_theme":"科举文化、六朝文化、儒家礼制"}}'
+
+# 3) 上传（复用旅伴仓库的正本，不改一字）
+SRC=/Users/zeemenzhou/Products/Agents产品/Ai旅伴/content/knowledge/fuzimiao
+curl -s --noproxy '*' -c jar -b jar -X POST \
+  http://127.0.0.1:8000/api/v1/batches/&lt;批次 ID&gt;/assets \
+  -F "files=@$SRC/kb-panchi.md;type=text/markdown" \
+  -F "files=@$SRC/kb-wende.md;type=text/markdown"
+
+# 4) 发起处理（异步，靠 GET /batches/{id} 轮询到 ready）
+curl -s --noproxy '*' -c jar -b jar -X POST \
+  http://127.0.0.1:8000/api/v1/batches/&lt;批次 ID&gt;/process
+
+# 5) 检查确认：逐条看 relations 的 evidence_source / evidence_target
+curl -s --noproxy '*' -c jar -b jar \
+  http://127.0.0.1:8000/api/v1/batches/&lt;批次 ID&gt; | python3 -m json.tool
+curl -s --noproxy '*' -c jar -b jar -X PATCH \
+  http://127.0.0.1:8000/api/v1/relations/&lt;关系 ID&gt; \
+  -H 'Content-Type: application/json' -d '{"status":"accepted"}'   # 或 rejected
+
+# 6) 交付 / 撤回
+curl -s --noproxy '*' -c jar -b jar -X POST \
+  http://127.0.0.1:8000/api/v1/batches/&lt;批次 ID&gt;/deliveries \
+  -H 'Content-Type: application/json' -d '{"kb_id":"demo-fuzimiao","kb_name":"演示 · AI旅伴·夫子庙·草稿"}'
+curl -s --noproxy '*' -c jar -b jar -X POST \
+  http://127.0.0.1:8000/api/v1/deliveries/&lt;交付 ID&gt;/revoke \
+  -H 'Content-Type: application/json' -d '{"reason":"重新核对来源"}'</code></pre>
+<p>前端同样可走：浏览器打开 <code>http://127.0.0.1:8090</code>，登录后在左上角切到「旅伴 Agent」，按「添加数据 → AI 处理 → 检查确认 → 导入知识库」四步点完。本轮用 API 执行是为了把每一步的输出留成可核对的记录。</p>
+
+<h2><span class="n">03</span>最要紧的发现：中台产出 ≠ 旅伴语料</h2>
+<p class="sub">契约在 <code>Ai旅伴/content/supply-chain-contract.md</code>；语料规范在同一仓库 <code>content/knowledge/README.md</code>。把两边的形状并排看，差距不是措辞，是结构。</p>
+<table>
+  <thead><tr><th style="width:22%">维度</th><th>旅伴 K3 语料要求</th><th>中台当前交付</th></tr></thead>
+  <tbody>
+    <tr><td>文档头</td><td><code>知识ID</code> / <code>场景</code> / <code>关联锚点</code> / <code>关键词</code> 四行，<code>场景</code> 必须在锚点词表里（<code>fuzimiao</code>）</td><td><code># 批次名</code> + <code>知识归属 / 行业 / 处理模板</code>，无场景、无关联锚点、无关键词</td></tr>
+    <tr><td>来源</td><td><code>## 来源与核对</code>：URL、原文定位（页码或段落）、核对日期、审核状态</td><td>每个单元末尾一行 <code>&gt; 来源：文件正文 / 片段 N</code>，<b>只指到片段序号</b>，URL 与核对日期被冲淡成正文里的普通文字</td></tr>
+    <tr><td>正文边界</td><td><code>## 资料摘要与适用边界</code>，明写「来源没有什么」，防止模型补成因</td><td>按单元标题逐段拼回，没有统一的适用边界段</td></tr>
+    <tr><td>切分</td><td>一篇语料 = 一个知识条目</td><td>一篇语料被切成 3 个单元：<b>元数据头、来源与核对、摘要各成一个「知识单元」</b>。头部那几行以「知识」身份进了正文</td></tr>
+    <tr><td>标题</td><td>内容标题，如「孔子研究院：夫子庙大成殿」</td><td><code>{批次名} · {文件名}</code></td></tr>
+    <tr><td>锚点</td><td>八要素、三口吻、K1、双签，走 git PR 进 <code>content/anchors/</code></td><td><b>完全没有这个概念</b>。中台只有知识单元 / 关系 / 问题 / 交付</td></tr>
+  </tbody>
+</table>
+<div class="note"><b>直接后果：</b>若现在按 live 模式导入，WeKnora 会多出一批标题是文件名、正文混着「知识ID：…」「来源：https://…」的条目；旅伴的 <code>lint:content</code> 会按 <code>scene/unknown</code>、<code>anchor/placeholder</code> 报错，检索的 <code>sceneId</code> 也取不到。<b>格式这一层不补，真导入只会生产一批要返工的条目。</b></div>
+<p>顺带印证了「正文永不改写」这条设计是对的：中台一个字都没改，正因为如此，原语料里的元数据头也原封不动地留在了正文里。问题不在管线改写，而在<b>没有针对旅伴格式的进料模板</b>。</p>
+
+<h2><span class="n">04</span>契约缺口台账</h2>
+<p class="sub">按 <code>supply-chain-contract.md</code> 与本次核代码的结果对齐。契约写于 2026-10-31，其中一条已被后来的重构解决，别照旧文案排期。</p>
+<table>
+  <thead><tr><th style="width:20%">条目</th><th style="width:14%">状态</th><th>说明</th></tr></thead>
+  <tbody>
+    <tr><td>#3 关掉摘要生成</td><td><span class="tag ok">本轮已修</span></td><td><code>weknora.py::deliver</code> 每次请求带 <code>process_config.summary_enabled=false</code>；新增单测锁死「没有 metadata 也必须带」。容器镜像已重建生效。</td></tr>
+    <tr><td>#1 <code>anchor:sign</code> + <code>advisor</code> 角色</td><td><span class="tag bad">未做</span></td><td><code>permissions.py</code> 仍只有 <code>batch:write / review / deliver / member:manage</code> 与四角色。双签的「只能签、不能推」身份在中台里没有落点。</td></tr>
+    <tr><td>#1 顾问跨产品线</td><td><span class="tag ok">已被重构解决</span></td><td>契约写「一个账号只属于一个工作区」；<b>现在已不成立</b>：<code>Membership(workspace_id, user_id)</code> 唯一约束 + 会话切换，一人可加入多条线。契约第七节这一条应更新，别再按旧前提设计。</td></tr>
+    <tr><td>#4 展品身份两字段</td><td><span class="tag bad">未做</span></td><td><code>Delivery</code> 模型仍只有 <code>delivered_entries</code> 等，没有 <code>exhibit_identity</code> / <code>display_status</code>。「未知」和「没人查过」仍长得一样。</td></tr>
+    <tr><td>锚点产出与门禁</td><td><span class="tag bad">未做</span></td><td>中台不产锚点 JSON，也不跑 <code>src/content/lint.ts</code> 的 <code>register/*</code>、<code>evidence/missing_k1</code>、<code>content/placeholder</code> 等规则；「同口径、两处执行」目前只有应用侧一处。</td></tr>
+    <tr><td>混合库与对账</td><td><span class="tag warn">未决</span></td><td>现役 10 篇是文件行（有 <code>file_hash</code>），中台导的是 manual 行（没有）。<code>content/knowledge/README.md</code> 的 md5 对账两端同时消失；新旧行怎么并存、旧的要不要由中台重导一遍，尚无裁决。</td></tr>
+  </tbody>
+</table>
+
+<h2><span class="n">05</span>真导入的最后一公里（现在不要做）</h2>
+<p class="sub">本机具备条件但故意没做：旅伴的 <code>WEKNORA_API_KEY</code> 实测 <code>POST /api/v1/knowledge-bases</code> 返回 <code>403 Forbidden: API key scope does not allow this operation</code>，与 README 写的「平时固定 <code>["retrieve"]</code>」一致。要真导入，按顺序：</p>
+<ol>
+  <li><b>先补格式层</b>（上一节）。否则导进去的是要返工的条目，还会制造混合库。</li>
+  <li><b>临时提权</b>：按 <code>content/knowledge/README.md</code>「怎么把改动回传到 WeKnora」把 <code>tenant_api_keys.capabilities</code> 临时加上 <code>ingest</code>；用完<b>必须改回 <code>["retrieve"]</code></b>。这一步动的是现役库，建议由你确认后再执行。</li>
+  <li><b>切中台配置</b>：<code>.env</code> 里 <code>WEKNORA_MOCK_MODE=false</code>、<code>WEKNORA_BASE_URL=http://127.0.0.1:8180</code>、<code>WEKNORA_API_KEY=…</code>、<code>WEKNORA_DEFAULT_KB_ID=…</code>，然后 <code>docker compose up -d</code>。注意默认口令与 <code>DEMO_LOGIN_ENABLED=true</code> 还开着，live 模式下同网段任何人都能往知识库推东西——切之前先改掉。</li>
+  <li><b>导入后核验三件事</b>：<code>process_config</code> 已带上；<code>SELECT count(*) FROM chunks WHERE chunk_type='summary' AND deleted_at IS NULL</code> 为 0；中台交付记录的 <code>external_ids</code> 能在 <code>knowledges.id</code> 里查到。</li>
+</ol>
+<div class="note">撤回只撤中台自己那次导入，不撤销 WeKnora 侧的 reparse/解析状态；删除是异步的，<code>parse_status='deleting'</code> 期间重传会假成功。这些坑 <code>content/knowledge/README.md</code> 都记着，真导入前当检查单用。</div>
+
+<h2><span class="n">06</span>接下来怎么把夫子庙建起来</h2>
+<ol>
+  <li><b>先定进料模板，再扩量。</b>给中台加一个「旅伴 K3 语料」交付模板：把批次属性映射成 <code>场景</code>、把 <code>关联锚点</code> 从锚点词表校验后写入、把 URL / 原文定位 / 核对日期聚合成 <code>## 来源与核对</code>、把「资料摘要与适用边界」整段保留为一个单元。这是当前最高优先级，比多导几篇重要。</li>
+  <li><b>锚点走 git PR。</b>中台产 JSON → PR 进 <code>Ai旅伴/content/anchors/</code> → 应用侧 <code>loadAnchors</code> 按 <code>anchorSchema</code> 校验。契约就是那份 zod schema，别在中台手抄一份当依据。</li>
+  <li><b>剩下的 7 篇按同一批次属性灌入。</b>夫子庙现有 10 篇正本（大成殿、乌衣巷、江南贡院、明远楼、天下文枢、文德桥、泮池、桃叶渡、号舍、贡院规模），本轮只用了 3 篇。属性由批次继承，别逐篇填。</li>
+  <li><b>开 LLM 再跑一轮对照。</b>本轮 <code>LLM_ENABLED=false</code>，所以只有规则切分与主题关系；开启后会补类型、摘要、实体与关系，也会产生「属性只建议、待确认」的项目——那才是低置信度确认流程真正被检验的时候。留着 rules 这一轮做历史对照。</li>
+  <li><b>双签没落地前，别把 <code>draft</code> 锚点当已审校内容发布。</b>规格 04 §7.1 里 <code>approved</code> 是史实进游记的唯一开关；现在 8 个锚点全是 draft、<code>factCheckRequired</code> 里还挂着 52 条待核。</li>
+</ol>
+
+<h2><span class="n">07</span>诚实边界</h2>
+<ul>
+  <li><b>本轮交付是演示模式</b>，未写入真 WeKnora；<code>external_ids</code> 是 <code>mock-*</code> 占位，不能拿去和 <code>knowledges.id</code> 对账。</li>
+  <li><b>零新增史实</b>：三篇输入逐字节取自旅伴仓库正本，每篇都带 URL 与原文定位。中台没有改写正文。</li>
+  <li>未做浏览器端 UI 验收（本轮只重建镜像、未改前端代码）；前端能否正确显示工作区切换与批次详情，按项目约定另跑 headless Chrome + CDP。</li>
+  <li>本机 macOS 无法验证自托管 Unlimited-OCR 2（需 CUDA）；与本次文字语料链路无关。</li>
+  <li>契约里引用的 <code>weknora-data-factory#1/#3/#4</code> 状态以本页第 04 节为准，#3 已修、其余未动。</li>
+</ul>
+
+<footer>
+  执行日期 2026-11-11。来源：本次 API 实测记录；<code>Ai旅伴/content/supply-chain-contract.md</code>、<code>Ai旅伴/content/knowledge/README.md</code>、<code>docs/deployment-checklist.html</code>；中台 <code>services/api/app/api/batches.py</code>、<code>app/integrations/weknora.py</code>、<code>app/permissions.py</code>。<br />
+  对应版本：知识加工台 main（含 <code>process_config</code> 修复）；旅伴 Agent main；WeKnora v0.9.x。
+</footer>
+
+</div>
+</body>
+</html>

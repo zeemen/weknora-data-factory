@@ -76,6 +76,12 @@ class WeKnoraAdapter:
                     "content": document.content,
                     "status": "publish",
                     "channel": "api",
+                    # WeKnora 的 summary_enabled 省略即为 true：它会用 LLM 写一段摘要，
+                    # 并把摘要当成一条可检索 chunk 存进库。那段文字是模型生成的，
+                    # 却以「资料」身份进 prompt，会击穿下游的 must_cite 证据纪律
+                    # （见 Ai旅伴 content/supply-chain-contract.md 第一节）。
+                    # 这一项不读知识库配置，只能每次请求显式带，不能省。
+                    "process_config": {"summary_enabled": False},
                 }
                 if document.metadata:
                     body["metadata"] = document.metadata
