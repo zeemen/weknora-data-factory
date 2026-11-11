@@ -68,6 +68,20 @@
 </table>
 <div class="note"><b>检查确认不是无脑通过。</b>被驳回的两条关系，一端证据取自「来源与核对」里的 URL 与「原文定位：…建筑布局…大成殿段」——那是出处记录，不是讲解正文。规则匹配到「建筑」二字就建议关联，人会放行，Agent 就会把一条 URL 当成知识依据。采纳的那条两端都是「资料摘要与适用边界」正文。</div>
 
+<h2><span class="n">01b</span>第二批：剩余 7 篇正本（2026-11-11）</h2>
+<p class="sub">按「属性由批次继承、不逐篇填」执行。批次 <code>06f3f5a7-…</code>「夫子庙·第二批（剩余 7 篇正本）」，分类与四项 attributes 与第一批次完全一致，只在创建批次时填了一次。</p>
+<table>
+  <thead><tr><th style="width:24%">环节</th><th>结果</th><th style="width:16%">状态</th></tr></thead>
+  <tbody>
+    <tr><td>输入</td><td><code>kb-gongyuan-scale</code>、<code>kb-haoshe</code>、<code>kb-mingyuan</code>、<code>kb-panchi</code>、<code>kb-taoye</code>、<code>kb-wende</code>、<code>kb-wenshu</code>，逐字节取自旅伴正本</td><td><span class="tag ok">7 篇</span></td></tr>
+    <tr><td>AI 处理</td><td><code>engine=rules</code>，7 篇 → <b>21 单元</b>（每篇仍是「元数据头 / 来源与核对 / 资料摘要与适用边界」三段），0 个待确认问题</td><td><span class="tag ok">完成</span></td></tr>
+    <tr><td>关系建议</td><td>15 条「同属建筑」。沿用第一批判据（两端证据都必须是摘要正文）：<b>采纳 1 条、驳回 14 条</b>；被驳回的里还包括同文件自关联与以 URL/原文定位行作证据的</td><td><span class="tag ok">已确认</span></td></tr>
+    <tr><td>交付</td><td><code>mode=mock</code>，<code>delivered_entries=7</code>、7 个 external_ids；21 单元按 7 篇分组映射（每组 3 单元共用一个 ID）</td><td><span class="tag ok">完成</span></td></tr>
+    <tr><td>K3 模板</td><td>对真实 21 单元实测 <b>7/7 命中</b>，无一篇退回 generic；四行头、来源 URL、审核状态全部保留</td><td><span class="tag ok">通过</span></td></tr>
+  </tbody>
+</table>
+<div class="note"><b>新发现 · 「未记录」是静默少讲，不是 lint 报错。</b><code>kb-panchi</code> 与 <code>kb-taoye</code> 的「关联锚点：未记录」。旅伴 <code>src/content/kb-docs.ts:50-54</code> 的 <code>list()</code> 把「未记录」当作空列表，所以 <code>anchor/placeholder</code> 与 <code>anchor/not_built</code> 都不会报 —— lint 全绿，但应答路径按这个 id 取不到锚点，K1 与八要素就到不了用户。<b>这比报错更难发现。</b>另外中台 <code>metadata.anchor_ids</code> 目前原样写成 <code>["未记录"]</code>，与下游「当作空」的语义不一致，是待修的一处跨系统脏值（本轮未改代码）。<br />更正：本页此前把「未记录」写成会触发 <code>anchor/placeholder</code> 错误，经核对 <code>lint.ts:211-219</code> 与 <code>kb-docs.ts:50-54</code> 后确认该判断有误，以本节为准。</div>
+
 <h2><span class="n">02</span>可复现：六步走完一遍</h2>
 <p class="sub">下列请求都带登录 Cookie；<code>trust_env=False</code> / <code>--noproxy '*'</code> 是本机必须，否则代理挡住 127.0.0.1。中文目录名不影响 API。本机 <code>.env</code> 已设 <code>DELIVERY_TEMPLATE=lban_k3</code>（不入库），后续批次直接按 K3 规范交付；<code>.env.example</code> 与部署默认仍是 <code>generic</code>。</p>
 <pre><code># 0) 起服务（本机已有容器；代码改过才需要重建）
